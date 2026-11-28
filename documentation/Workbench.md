@@ -75,6 +75,12 @@ The plugboard sits below the rotor settings:
 - **Clear Tape**: Click **Clear** to wipe the tape and return the rotors to their configured starting positions.
 - **Reset Machine**: Click **Reset machine** to restore the default 3-rotor Wehrmacht configuration (Rotors I–III at `A`, rings at `01`, and default leads `A–Z` and `B–Y`).
 
+## Keyboard Navigation {#workbench_keyboard_navigation}
+
+Press **Tab** or **Shift+Tab** to move the blue focus outline through the Workbench. **Enter** or **Space** activates the focused control. The rotor panel, plugboard sockets, and on-screen keyboard each share a Tab stop. Use the arrow keys to move within one of those groups. Press **Enter** on two sockets to connect a plugboard lead, or press it on a wired socket to remove its lead.
+
+In **Presets**, use **Up** and **Down** to choose a preset and **Enter** to load it. **Tab** stays inside an open menu or dialog. **Esc** closes it and returns focus to its opener. Typing A–Z in the Workbench enters letters on the message tape.
+
 ## Signal Path Inspection {#inspect_signal_path}
 
 Directly underneath the keyboard and plugboard, the **Signal path** panel provides a full-width real-time trace of the electrical circuit for the most recent keypress:

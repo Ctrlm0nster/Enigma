@@ -17,6 +17,12 @@ namespace workbench {
 
 inline constexpr int minimumWidth = 1080;   ///< Minimum supported window width.
 inline constexpr int minimumHeight = 720;   ///< Minimum supported window height.
+inline constexpr int defaultWidth = 1320;   ///< Initial logical window width.
+inline constexpr int defaultHeight = 840;   ///< Initial logical window height.
+
+inline constexpr float keyboardKeyRadius(Rectangle key) {
+  return key.width * 0.44F;
+}
 
 /**
  * @struct Stepper
@@ -44,8 +50,8 @@ struct RotorRow {
  * @brief Comprehensive UI coordinate and bounding box hierarchy.
  */
 struct Layout {
-  int screenWidth{0};       ///< Stored window pixel width.
-  int screenHeight{0};      ///< Stored window pixel height.
+  int screenWidth{0};       ///< Logical window width.
+  int screenHeight{0};      ///< Logical window height.
   Rectangle content;        ///< Centered main content area.
   Rectangle message;        ///< Tape display card.
   Rectangle signal;         ///< Electrical signal trace card.
@@ -61,6 +67,7 @@ struct Layout {
   Rectangle reflectorButton; ///< Interactive reflector selector button.
   Rectangle photoViewer;    ///< Full photo modal window.
   Rectangle closePhoto;     ///< Close photo modal button.
+  Rectangle createChallenge; ///< Opens a challenge from the message.
   Rectangle paste;          ///< Paste clipboard button.
   Rectangle copy;           ///< Copy ciphertext button.
   Rectangle clear;          ///< Clear tape button.
@@ -85,8 +92,8 @@ Rectangle decipherLauncher(Rectangle content);
 /**
  * @brief Computes a complete UI layout given target window dimensions.
  *
- * @param screenWidth Current window pixel width.
- * @param screenHeight Current window pixel height.
+ * @param screenWidth Current logical window width.
+ * @param screenHeight Current logical window height.
  * @param rotorCount Number of active rotor rows.
  * @return Computed Layout structure.
  */

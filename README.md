@@ -11,6 +11,8 @@ The project provides two tools:
 - **`Enigma`**: An interactive desktop workbench rendered via Vulkan 1.3 with real-time signal path tracing, a physical 26-bulb lampboard, catenary plugboard patch cables, procedurally synthesized mechanical acoustics, and an embedded Bombe decipher panel.
 - **`EnigmaBombe`**: A standalone command-line solver for direct message decipherment and multi-threaded crib searches across rotor permutations, ring settings, and plugboard leads.
 
+Try the [Bombe walkthrough](documentation/BombeWalkthrough.md) to solve the same puzzle in the Workbench and CLI and see how crib length and position change the results.
+
 ![Enigma Workbench](documentation/images/workbench.png)
 
 ---
@@ -294,6 +296,17 @@ sudo apt-get install build-essential cmake ninja-build libvulkan-dev \
 sudo dnf install gcc-c++ cmake ninja-build vulkan-loader-devel \
                  vulkan-headers shaderc libglfw-devel freetype-devel \
                  libjpeg-turbo-devel alsa-lib-devel
+```
+
+**Windows (MSVC + vcpkg + Vulkan SDK):**
+1. Install the [LunarG Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) (provides `Vulkan::Vulkan` headers, loader, and `glslc`).
+2. Install Visual Studio 2022 (Desktop development with C++), CMake, and Ninja.
+3. Install `glfw3`, `freetype`, and `libjpeg-turbo` via [vcpkg](https://vcpkg.io/):
+```powershell
+vcpkg install glfw3:x64-windows freetype:x64-windows libjpeg-turbo:x64-windows
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake"
+cmake --build build
 ```
 
 ### Standard Build (Desktop Workbench + CLI + Tests)

@@ -30,6 +30,8 @@ When you have intercepted an enciphered transmission and know (or wish to test) 
 
 Switch to the **Bombe search** tab. A *crib* is a suspected fragment of plaintext expected to appear somewhere within the ciphertext (for example, standard German weather report openings such as `WETTER` or formal closing headers).
 
+Follow the [Bombe walkthrough](BombeWalkthrough.md) to compare a short crib with a longer one, recover a key, and replay the result in the Workbench.
+
 Select **Try challenge** to generate a message with a hidden rotor order, starting windows, and reflector. The app fills in a crib, ring settings, and plugboard for the challenge. Each click generates a fresh key.
 
 ### 1. Configure the Search Parameters
@@ -76,7 +78,9 @@ selecting a match shows its key on the drums.
 
 ## Search Telemetry and Results Analysis {#bombe_telemetry}
 
-The panel reports viable crib positions, settings checked, and verified matches. The progress bar tracks setting checks across the selected rotor and reflector combinations. The scrambler display identifies the current combination and crib position. Work and result limits appear in the status line.
+The results panel shows the submitted rotor scope, reflector, rings, crib position, and plugboard hints. It counts viable crib positions, settings checked, and verified matches. When the solver tests additional plugboard combinations, their count appears as **plug tests**. The progress bar tracks setting checks across the selected rotor and reflector combinations.
+
+**No viable positions** means every tested alignment put a crib letter against the same ciphertext letter. Check the crib and any pinned position. If all settings were checked with **No matches**, check the rings, rotor scope, reflector, and plugboard assumptions. At the **result limit**, try a longer crib or pin its position. At the **work limit**, narrow the rotor scope or pin the crib. Matches already found remain available if the search hits a limit or you cancel it.
 
 ### Inspecting Candidate Matches
 Browse matches as the solver verifies them:
@@ -84,10 +88,29 @@ Browse matches as the solver verifies them:
 - The details panel reports:
   - Recovered **rotor order**, **reflector**, and **starting windows**, along with the supplied rings.
   - **Crib position** (1-based offset).
-  - **Delineated leads**: Plugboard connections confirmed by the constraint loops.
-  - **Assumed unplugged sockets**: Sockets that did not participate in crib loops and are tentatively assumed unplugged.
+  - **Supplied leads** carried over from your search and **Inferred leads** found for this match.
+  - **Assumed unplugged** lists unresolved sockets that the preview treats as unplugged.
 - The ciphertext and plaintext tapes highlight the selected crib in amber.
-- Click **Load key** to export the recovered key directly into the active Workbench session.
+- **Copy key** copies the selected match's settings and crib position as text. Combine its supplied and inferred leads to reuse the preview key.
+- **Copy plaintext** copies the entire plaintext preview. **Load key** applies the selected key to the Workbench and replays its current message.
+
+### Editing and Scrolling Text
+
+Use **Tab** or **Shift+Tab** to move focus between fields and enabled controls. Press **Enter** or **Space** on a focused button to activate it. The arrow keys move between related buttons, such as rotor scopes, plugboard modes, and match navigation. In a text field they move the caret. **Enter** from a field runs the selected Decipher mode.
+
+Click where you want to edit. Use the arrow keys to move the caret and **Home** or **End** to jump to the start or end of the field. Drag or hold **Shift** while moving the caret to select text. **Ctrl+A** selects the whole field. **Backspace**, **Delete**, and **Ctrl+X** remove selected text from editable fields. Typing or pasting replaces the selection. Ciphertext and crib fields keep only letters and accept up to 240.
+
+Use the mouse wheel over any tape or press **Page Up** and **Page Down** while it has focus. The five-letter spaces are display guides. **Ctrl+C** copies the selection without those spaces, or copies the full plaintext preview when there is no selection. The plaintext preview supports navigation and selection for copying.
+
+**Esc** closes the share dialog and returns focus to **Preview share**. From Decipher it returns to the Workbench control that opened it.
+
+## Create and Share a Challenge {#bombe_share}
+
+1. In the Workbench, encipher a message with at least two letters using three distinct rotors from I–V and reflector B or C. Click **Create challenge** in the message panel.
+2. Enter an excerpt of your plaintext in **Crib**. Leave **Crib position** blank to ask the solver to find it, or give its first letter's position. The ring settings carry over from the Workbench and are required to solve the challenge.
+3. Choose the rotor and reflector scopes to reveal how much the solver knows. Use **Unknown** to conceal all plugboard pairs, **Known leads** to share individual pairs, or **Known board** to share the complete board. **Copy rings & leads** fills in the complete board from the Workbench.
+4. Select **Preview share** to review the versioned challenge text. It contains the ciphertext, crib, rings, and selected hints. The remaining plaintext, starting windows, and any unrevealed settings stay private. Select **Copy challenge** and share the complete text.
+5. To solve a received challenge, copy its complete text and select **Import challenge** in **Decipher → Bombe search**. Run or step through the search when ready. Your Workbench message and machine settings stay in place until you explicitly load a recovered key.
 
 ## Command-Line Bombe CLI (`EnigmaBombe`) {#bombe_cli}
 

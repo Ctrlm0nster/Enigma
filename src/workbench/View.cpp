@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <span>
@@ -99,32 +100,33 @@ void writeTape(const FontAtlas &mono, std::string_view message, Rectangle area,
                Color color, DrawList &drawList) {
   constexpr float size = 22;
   constexpr std::size_t groupSize = 5;
-  const float groupWidth = mono.measure("MMMMM ", size).x;
-  if (groupWidth <= 0.0F || area.width <= 0.0F) {
+  const float advance = mono.measure("M", size).x;
+  if (message.empty() || advance <= 0.0F || area.width <= 0.0F) {
     return;
   }
   const auto perLine = std::max(
-      std::size_t{1}, static_cast<std::size_t>(area.width / groupWidth));
+      std::size_t{1}, static_cast<std::size_t>((area.width + advance) / (6 * advance)));
+  const float lineSpacing = std::max(28.0F, mono.lineAdvance(size));
+  const auto rows = 1 + static_cast<std::size_t>(
+      std::max(0.0F, (area.height - size) / lineSpacing));
   const auto groupCount = (message.size() + groupSize - 1) / groupSize;
-  const bool truncated = groupCount > 2 * perLine;
-  const auto start =
-      truncated ? (groupCount - 2 * perLine + 1) * groupSize : 0;
-  const auto firstLine =
-      (perLine - static_cast<std::size_t>(truncated)) * groupSize;
-  const auto tail = message.substr(start);
-  std::string line = grouped(tail.substr(0, firstLine));
-  if (truncated) {
-    line.insert(0, "… ");
-  }
-  const bool twoLines = tail.size() > firstLine;
-  constexpr float lineSpacing = 28.0F;
-  const float firstCenter = center(area).y - (twoLines ? lineSpacing * 0.5F : 0);
+  const auto groupsVisible = std::min(groupCount, perLine * rows);
+  const bool truncated = groupCount > groupsVisible;
+  const auto lineCount = (groupsVisible + perLine - 1) / perLine;
+  const auto start = (groupCount - groupsVisible + static_cast<std::size_t>(truncated)) * groupSize;
+  auto tail = message.substr(std::min(start, message.size()));
+  const float firstCenter = center(area).y - static_cast<float>(lineCount - 1) * lineSpacing / 2;
   const float y = mono.centeredLineTop(firstCenter, size);
   drawList.setScissor(area);
-  drawList.addText(mono, line, {area.x, y}, size, color);
-  if (twoLines) {
-    drawList.addText(mono, grouped(tail.substr(firstLine)),
-                     {area.x, y + lineSpacing}, size, color);
+  for (std::size_t row = 0; row < lineCount; ++row) {
+    const bool ellipsis = truncated && row == 0;
+    const auto segment = tail.substr(0, (perLine - static_cast<std::size_t>(ellipsis)) * groupSize);
+    auto line = grouped(segment);
+    if (ellipsis) {
+      line.insert(0, "… ");
+    }
+    drawList.addText(mono, line, {area.x, y + static_cast<float>(row) * lineSpacing}, size, color);
+    tail.remove_prefix(segment.size());
   }
   drawList.resetScissor();
 }
@@ -179,6 +181,8 @@ void drawMessage(const Session &session, const Layout &layout,
                                                     type::section);
   drawList.addText(assets.ui, "Message", {bounds.x + 18, headingY},
                    type::section);
+  button(assets.ui, layout.createChallenge, "Create challenge", cursor,
+         drawList, session.input().size() >= 2);
   button(assets.ui, layout.paste, "Paste", cursor, drawList,
          session.input().size() < messageLimit);
   button(assets.ui, layout.clear, "Clear", cursor, drawList,
@@ -186,7 +190,8 @@ void drawMessage(const Session &session, const Layout &layout,
   button(assets.ui, layout.copy, "Copy ciphertext", cursor, drawList,
          !session.output().empty(), Button::primary);
 
-  const Rectangle plain{bounds.x + 16, bounds.y + 48, bounds.width - 32, 55};
+  const float tapeHeight = (bounds.height - 70) * 0.5F;
+  const Rectangle plain{bounds.x + 16, bounds.y + 48, bounds.width - 32, tapeHeight};
   const Rectangle cipher{plain.x, bottom(plain) + 7, plain.width, plain.height};
   readout(assets, plain, "Plaintext", session.input(), false, drawList);
   readout(assets, cipher, "Ciphertext", session.output(), true, drawList);
@@ -195,7 +200,7 @@ void drawMessage(const Session &session, const Layout &layout,
 void drawKey(Rectangle bounds, char letter, const Assets &assets, bool pressed,
              bool over, DrawList &drawList) {
   Vector2 keyCenter = center(bounds);
-  const float radius = bounds.width * 0.44F;
+  const float radius = keyboardKeyRadius(bounds);
 
   if (pressed) {
     keyCenter.y += 3.0F;
@@ -299,7 +304,7 @@ void drawKeyboard(const Session &session, const Layout &layout,
     const Rectangle key = layout.keys[idx(i)];
     const char letter = indexToChar(i);
     const bool pressed = state.pressedKey == letter;
-    const bool over = checkCollisionPointRec(cursor, key);
+    const bool over = checkCollisionPointCircle(cursor, center(key), keyboardKeyRadius(key));
     drawKey(key, letter, assets, pressed, over, drawList);
   }
 }
@@ -652,17 +657,51 @@ bool loadFontWithFallback(FontAtlas &atlas, const std::string &root,
   return false;
 }
 
-Assets loadAssets(VulkanRenderer &renderer, const std::string &assetDir) {
+namespace {
+
+int scaledFontSize(int baseSize, float dpiScale) {
+  const float clamped = std::clamp(dpiScale, 1.0F, 4.0F);
+  return std::max(1, static_cast<int>(std::lround(static_cast<float>(baseSize) *
+                                                  clamped)));
+}
+
+void uploadAtlas(VulkanRenderer &renderer, FontAtlas &atlas) {
+  if (!atlas.bitmap().empty()) {
+    atlas.setTextureId(renderer.createTexture(
+        atlas.bitmap().data(), atlas.atlasWidth(), atlas.atlasHeight(), false,
+        true));
+  }
+}
+
+void destroyFontTextures(VulkanRenderer &renderer, const Assets &assets) {
+  if (assets.title.textureId() != 0) {
+    renderer.destroyTexture(assets.title.textureId());
+  }
+  if (assets.ui.textureId() != 0) {
+    renderer.destroyTexture(assets.ui.textureId());
+  }
+  if (assets.mono.textureId() != 0) {
+    renderer.destroyTexture(assets.mono.textureId());
+  }
+}
+
+} // namespace
+
+Assets loadAssets(VulkanRenderer &renderer, const std::string &assetDir,
+                  float dpiScale) {
   const std::string root =
       (assetDir.empty() ? resolveAssetDirectory() : assetDir) + "/";
 
   Assets assets{};
   const bool titleOk = loadFontWithFallback(
-      assets.title, root, "InstrumentSerif-Regular.ttf", 64);
+      assets.title, root, "InstrumentSerif-Regular.ttf",
+      scaledFontSize(64, dpiScale));
   const bool uiOk = loadFontWithFallback(
-      assets.ui, root, "Montserrat-Medium.ttf", 48, controlGlyphs);
+      assets.ui, root, "Montserrat-Medium.ttf",
+      scaledFontSize(48, dpiScale), controlGlyphs);
   const bool monoOk = loadFontWithFallback(
-      assets.mono, root, "JetBrainsMono-Medium.ttf", 44, controlGlyphs);
+      assets.mono, root, "JetBrainsMono-Medium.ttf",
+      scaledFontSize(44, dpiScale), controlGlyphs);
 
   if (!titleOk && !uiOk && !monoOk) {
     std::cerr << "Fatal: No font faces could be loaded from " << root
@@ -672,20 +711,14 @@ Assets loadAssets(VulkanRenderer &renderer, const std::string &assetDir) {
   }
   assets.fontsLoaded = true;
 
-  if (titleOk && !assets.title.bitmap().empty()) {
-    assets.title.setTextureId(renderer.createTexture(
-        assets.title.bitmap().data(), assets.title.atlasWidth(),
-        assets.title.atlasHeight(), false, true));
+  if (titleOk) {
+    uploadAtlas(renderer, assets.title);
   }
-  if (uiOk && !assets.ui.bitmap().empty()) {
-    assets.ui.setTextureId(renderer.createTexture(
-        assets.ui.bitmap().data(), assets.ui.atlasWidth(),
-        assets.ui.atlasHeight(), false, true));
+  if (uiOk) {
+    uploadAtlas(renderer, assets.ui);
   }
-  if (monoOk && !assets.mono.bitmap().empty()) {
-    assets.mono.setTextureId(renderer.createTexture(
-        assets.mono.bitmap().data(), assets.mono.atlasWidth(),
-        assets.mono.atlasHeight(), false, true));
+  if (monoOk) {
+    uploadAtlas(renderer, assets.mono);
   }
 
   const auto photo = decodeJpeg(root + "Enigma-Imperial-War-Museum.jpg");
@@ -702,16 +735,44 @@ Assets loadAssets(VulkanRenderer &renderer, const std::string &assetDir) {
   return assets;
 }
 
+bool reloadFontAtlases(VulkanRenderer &renderer, Assets &assets, float dpiScale,
+                       const std::string &assetDir) {
+  const std::string root =
+      (assetDir.empty() ? resolveAssetDirectory() : assetDir) + "/";
+
+  Assets next;
+  const bool titleOk = loadFontWithFallback(
+      next.title, root, "InstrumentSerif-Regular.ttf",
+      scaledFontSize(64, dpiScale));
+  const bool uiOk = loadFontWithFallback(
+      next.ui, root, "Montserrat-Medium.ttf",
+      scaledFontSize(48, dpiScale), controlGlyphs);
+  const bool monoOk = loadFontWithFallback(
+      next.mono, root, "JetBrainsMono-Medium.ttf",
+      scaledFontSize(44, dpiScale), controlGlyphs);
+
+  if (!titleOk || !uiOk || !monoOk) {
+    return false;
+  }
+
+  uploadAtlas(renderer, next.title);
+  uploadAtlas(renderer, next.ui);
+  uploadAtlas(renderer, next.mono);
+  if (renderer.isInitialized() &&
+      (next.title.textureId() == 0 || next.ui.textureId() == 0 || next.mono.textureId() == 0)) {
+    destroyFontTextures(renderer, next);
+    return false;
+  }
+  destroyFontTextures(renderer, assets);
+  assets.title = std::move(next.title);
+  assets.ui = std::move(next.ui);
+  assets.mono = std::move(next.mono);
+  assets.fontsLoaded = true;
+  return true;
+}
+
 void unloadAssets(VulkanRenderer &renderer, const Assets &assets) {
-  if (assets.title.textureId() != 0) {
-    renderer.destroyTexture(assets.title.textureId());
-  }
-  if (assets.ui.textureId() != 0) {
-    renderer.destroyTexture(assets.ui.textureId());
-  }
-  if (assets.mono.textureId() != 0) {
-    renderer.destroyTexture(assets.mono.textureId());
-  }
+  destroyFontTextures(renderer, assets);
   if (assets.photoTextureId != 0) {
     renderer.destroyTexture(assets.photoTextureId);
   }
@@ -759,7 +820,7 @@ void drawWorkbench(const Session &session, const Layout &layout,
   } else {
     drawList.addText(
         assets.ui,
-        "Ctrl+V  Paste    ·    Ctrl+C  Copy    ·    Backspace  Undo",
+        "Tab  Focus    ·    Ctrl+V  Paste    ·    Ctrl+C  Copy    ·    Backspace  Undo",
         {left, footerTop}, type::control, muted);
   }
 
@@ -770,6 +831,9 @@ void drawWorkbench(const Session &session, const Layout &layout,
   if (state.photoOpen) {
     drawPhotoViewer(layout, assets, cursor, drawList, screenWidth,
                     screenHeight);
+  }
+  if (const auto focused = workbenchFocus(session, layout, state)) {
+    drawList.addFocusOutline(*focused);
   }
 }
 

@@ -12,8 +12,10 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <random>
+#include <stdexcept>
 
 namespace bombe {
 namespace {
@@ -25,6 +27,9 @@ struct PanelLayout {
   Rectangle launcher;
   Rectangle form;
   Rectangle results;
+  float cipherGrowth;
+  float cribGrowth;
+  float belowCrib() const { return cipherGrowth + cribGrowth; }
   Rectangle field(float y, float height) const {
     return {form.x + 16, y, form.width - 32, height};
   }
@@ -33,11 +38,26 @@ struct PanelLayout {
   Rectangle searchTab() const { return {body.x + 151, 86, 143, 36}; }
   Rectangle useSettings() const { return {right(form) - 174, 148, 158, 28}; }
   Rectangle challenge() const { return {right(searchTab()) + 12, 86, 143, 36}; }
-  Rectangle ciphertext() const { return field(188, 109); }
-  Rectangle crib() const { return field(326, 64); }
-  Rectangle start() const { return field(326, 34); }
+  Rectangle share() const { return {right(challenge()) + 12, 86, 143, 36}; }
+  Rectangle import() const { return {right(share()) + 8, 86, 143, 36}; }
+  Rectangle shareDialog() const {
+    const float width = std::min(body.width - 32, 756.0F);
+    constexpr float height = 420;
+    return {center(body).x - width * 0.5F, (body.height - height) * 0.5F,
+            width, height};
+  }
+  Rectangle shareCopy() const {
+    const auto dialog = shareDialog();
+    return {right(dialog) - 250, bottom(dialog) - 51, 144, 35};
+  }
+  Rectangle shareClose() const {
+    return {right(shareCopy()) + 8, shareCopy().y, 82, shareCopy().height};
+  }
+  Rectangle ciphertext() const { return field(188, 109 + cipherGrowth); }
+  Rectangle crib() const { return field(326 + cipherGrowth, 64 + cribGrowth); }
+  Rectangle start() const { return field(326 + cipherGrowth, 34); }
   Rectangle rings(bool search) const {
-    auto box = field(search ? 413 : 391, 34);
+    auto box = field(search ? 413 + belowCrib() : 391 + cipherGrowth, 34);
     if (search) {
       box.width *= 0.62F;
     }
@@ -49,29 +69,32 @@ struct PanelLayout {
             ringBox.height};
   }
   Rectangle scope(int i) const {
-    const auto row = field(454, 28);
+    const auto row = field(454 + belowCrib(), 28);
     const float width = (row.width - 18) / 4;
     return {row.x + static_cast<float>(i) * (width + 6), row.y, width, row.height};
   }
   Rectangle boardMode(int i) const {
-    const auto row = field(489, 31);
+    const auto row = field(489 + belowCrib(), 31);
     const float width = (row.width - 16) / 3;
     return {row.x + static_cast<float>(i) * (width + 8), row.y, width,
             row.height};
   }
-  Rectangle leads(bool search) const { return field(search ? 550 : 459, 34); }
+  Rectangle leads(bool search) const {
+    return field(search ? 550 + belowCrib() : 459 + cipherGrowth, 34);
+  }
   Rectangle run() const { return {form.x + 16, bottom(form) - 53, 122, 35}; }
   Rectangle pause() const { return {right(run()) + 8, run().y, 94, run().height}; }
   Rectangle step() const { return {right(pause()) + 8, run().y, 82, run().height}; }
   Rectangle cancel() const { return {right(step()) + 8, run().y, 90, run().height}; }
-  Rectangle previous() const { return {results.x + 16, 301, 98, 30}; }
-  Rectangle next() const { return {right(results) - 110, 301, 94, 30}; }
+  Rectangle previous() const { return {results.x + 16, 312, 98, 30}; }
+  Rectangle next() const { return {right(results) - 110, 312, 94, 30}; }
   Rectangle preview(bool search) const {
     const float y = search ? 467.0F : 225.0F;
     return {results.x + 16, y, results.width - 32, bottom(results) - y - 62};
   }
   Rectangle copy() const { return {results.x + 16, run().y, 146, 35}; }
   Rectangle loadKey() const { return {right(copy()) + 10, run().y, 118, 35}; }
+  Rectangle copyKey() const { return {right(loadKey()) + 10, run().y, 104, 35}; }
 };
 
 PanelLayout panelLayout(int width, int height) {
@@ -79,19 +102,74 @@ PanelLayout panelLayout(int width, int height) {
   const float left = (static_cast<float>(width) - available) / 2;
   const float formWidth = available * 0.46F;
   const float bodyHeight = static_cast<float>(height) - 182;
+  const float extraHeight = static_cast<float>(std::max(0, height - minimumHeight));
   const Rectangle body{left, 0, available, static_cast<float>(height)};
   return {body, decipherLauncher(body),
           {left, 136, formWidth, bodyHeight},
-          {left + formWidth + 16, 136, available - formWidth - 16, bodyHeight}};
+          {left + formWidth + 16, 136, available - formWidth - 16, bodyHeight},
+          std::min(62.0F, extraHeight * 0.40F), std::min(74.0F, extraHeight * 0.34F)};
 }
 
 constexpr std::array boardModes{PlugboardMode::Unknown, PlugboardMode::Partial,
                                 PlugboardMode::Known};
 constexpr std::array boardLabels{"Unknown", "Known leads", "Known board"};
+constexpr std::array boardHelp{
+    "Bombe infers plugboard pairs from the crib.",
+    "Entered pairs stay fixed. Bombe tests other pairs.",
+    "Only entered pairs are used. Leave empty for no leads."};
 constexpr std::array rotorScopes{RotorScope::Fixed, RotorScope::FirstThree,
                                   RotorScope::FirstFive};
 constexpr std::array rotorLabels{"I–III fixed", "I–III orders", "I–V orders"};
 constexpr std::array reflectorLabels{"Refl. B", "Refl. C", "B or C"};
+
+std::string formatPosition(const SearchRequest &request) {
+  return request.cribOffset ? std::to_string(*request.cribOffset + 1) : "";
+}
+
+std::size_t boardIndex(PlugboardMode mode) {
+  return static_cast<std::size_t>(std::ranges::find(boardModes, mode) -
+                                  boardModes.begin());
+}
+
+std::array<std::string, 2> describeSearch(const SearchRequest &request) {
+  const auto rotor = std::ranges::find(rotorScopes, request.rotors) - rotorScopes.begin();
+  auto board = std::string(boardLabels[boardIndex(request.plugboard)]);
+  auto leads = formatLeads(request.knownLeads);
+  if (request.plugboard != PlugboardMode::Unknown) {
+    if (leads.empty()) {
+      leads = request.plugboard == PlugboardMode::Known ? "Unplugged" : "No pairs supplied";
+    }
+    board += "  ·  " + leads;
+  }
+  return {
+      std::string(rotorLabels[rotor]) + "  ·  " +
+          reflectorLabels[static_cast<std::size_t>(request.reflectors)] +
+          "  ·  Rings " + formatRings(request.rings) + "  ·  Crib " +
+          (request.cribOffset ? formatPosition(request) : "auto"),
+      std::move(board)};
+}
+
+std::string_view searchOutcome(const SearchResult &result) {
+  switch (result.status) {
+  case SearchStatus::Complete:
+    if (result.progress.viableAlignments == 0) {
+      return "No viable positions. Check the crib and its position.";
+    }
+    if (result.progress.matches == 0) {
+      return "No matches. Check the rings, reflector, rotor scope and plugboard.";
+    }
+    return "Search complete";
+  case SearchStatus::Cancelled:
+    return result.progress.matches == 0
+               ? "Search cancelled. Run search to start again."
+               : "Search cancelled. Matches found so far are available.";
+  case SearchStatus::WorkLimit:
+    return "Work limit reached. Narrow the rotor scope or pin the crib.";
+  case SearchStatus::ResultLimit:
+    return "Result limit reached. Try a longer crib or pin its position.";
+  }
+  return {};
+}
 
 enum class ButtonTone { Normal, Primary, Selected };
 
@@ -115,45 +193,155 @@ void button(DrawList &draw, const FontAtlas &font, Rectangle bounds,
   draw.addCenteredText(font, text, center(bounds), type::control, textColor);
 }
 
-void tape(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
-          std::string_view text, std::size_t highlight = 0,
-          std::size_t highlightLength = 0, bool tail = false) {
-  constexpr float fontSize = 15;
-  constexpr float padding = 10;
-  const float lineAdvance = mono.lineAdvance(fontSize);
-  const float advance = mono.measure("M", fontSize).x;
-  const Rectangle textArea = insetBy(bounds, padding);
-  if (advance <= 0 || textArea.height < fontSize || textArea.width <= 0) {
-    return;
+struct TextLayout {
+  Rectangle area;
+  float size;
+  float advance;
+  float lineAdvance;
+  std::size_t columns;
+  std::size_t rows;
+  bool grouped;
+
+  std::size_t axis(std::size_t offset) const {
+    return grouped ? offset / columns : offset;
   }
-  const auto groups = std::max(
-      std::size_t{1},
-      static_cast<std::size_t>((textArea.width + advance) / (6 * advance)));
-  const auto perLine = groups * 5;
-  const auto rows = 1 + static_cast<std::size_t>((textArea.height - fontSize) /
-                                               lineAdvance);
-  const auto totalRows = (text.size() + perLine - 1) / perLine;
-  const auto lastStartRow = totalRows > rows ? totalRows - rows : 0;
-  const auto firstRow = highlightLength != 0
-                            ? std::min(highlight / perLine, lastStartRow)
-                            : (tail ? lastStartRow : 0);
-  draw.setScissor(insetBy(bounds, 2));
-  for (std::size_t i = firstRow * perLine; i < text.size(); ++i) {
-    const auto row = i / perLine - firstRow;
-    if (row == rows) {
-      break;
+
+  std::size_t capacity() const { return grouped ? rows : columns; }
+
+  std::size_t lastScroll(std::size_t length) const {
+    const auto cells = axis(length) + 1;
+    return cells > capacity() ? cells - capacity() : 0;
+  }
+
+  double reveal(double current, std::size_t offset) const {
+    const auto target = axis(offset);
+    const auto first = static_cast<std::size_t>(current);
+    if (target < first) {
+      return static_cast<double>(target);
     }
-    const auto column = i % perLine;
-    const auto groupSeparators = column / 5;
-    const auto tapeColumn = column + groupSeparators;
-    const bool inCrib = i >= highlight && i - highlight < highlightLength;
-    draw.addText(
-        mono, text.substr(i, 1),
-        {textArea.x + static_cast<float>(tapeColumn) * advance,
-         textArea.y + static_cast<float>(row) * lineAdvance},
-        fontSize, inCrib ? amber : foreground);
+    if (target >= first + capacity()) {
+      return static_cast<double>(target - capacity() + 1);
+    }
+    return current;
+  }
+
+  double scrollPosition(std::optional<double> scroll, std::size_t length,
+                        std::size_t caret, std::optional<std::size_t> crib) const {
+    const double initial = crib ? static_cast<double>(axis(*crib)) : reveal(0, caret);
+    return std::clamp(scroll.value_or(initial), 0.0, static_cast<double>(lastScroll(length)));
+  }
+
+  Vector2 position(std::size_t offset, std::size_t first) const {
+    const auto column = grouped ? offset % columns : offset - first;
+    const auto cell = grouped ? column + column / 5 : column;
+    const auto row = grouped ? axis(offset) - first : 0;
+    return {area.x + static_cast<float>(cell) * advance,
+            area.y + static_cast<float>(row) * lineAdvance};
+  }
+
+  std::size_t hit(Vector2 point, std::size_t length, std::size_t first) const {
+    const auto maxCells = grouped ? columns + columns / 5 : columns;
+    const auto cell = static_cast<std::size_t>(std::clamp(
+        std::round((point.x - area.x) / advance), 0.0F, static_cast<float>(maxCells)));
+    if (!grouped) {
+      return std::min(first + cell, length);
+    }
+    const auto row = static_cast<std::size_t>(std::clamp(
+        std::floor((point.y - area.y) / lineAdvance), 0.0F, static_cast<float>(rows - 1)));
+    return std::min((first + row) * columns + cell - cell / 6, length);
+  }
+};
+
+TextLayout textLayout(const FontAtlas &mono, Rectangle bounds, bool grouped) {
+  const float size = grouped ? 15.0F : type::body;
+  const float advance = std::max(mono.measure("M", size).x, 1.0F);
+  const float lineAdvance = std::max(mono.lineAdvance(size), size);
+  auto area = insetBy(bounds, 10);
+  if (grouped) {
+    area.width -= 4;
+    const auto groups = static_cast<std::size_t>(
+        std::max(1.0F, (area.width + advance) / (6 * advance)));
+    const auto rows = 1 + static_cast<std::size_t>(
+        std::max(0.0F, (area.height - size) / lineAdvance));
+    return {area, size, advance, lineAdvance, groups * 5, rows, true};
+  }
+  area.y = mono.centeredLineTop(center(bounds).y, size);
+  const auto columns = static_cast<std::size_t>(std::max(1.0F, area.width / advance));
+  return {area, size, advance, lineAdvance, columns, 1, false};
+}
+
+void drawTextBox(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
+                 const TextLayout &view, std::string_view text, std::size_t first,
+                 std::optional<std::size_t> caret, std::size_t anchor,
+                 std::optional<std::size_t> crib, std::size_t cribLength) {
+  const auto start = view.grouped ? first * view.columns : first;
+  const auto end = start + view.columns * view.rows;
+  const auto cursor = caret.value_or(anchor);
+  const auto [selectionStart, selectionEnd] = std::minmax(cursor, anchor);
+  draw.setScissor(insetBy(bounds, 2));
+  for (auto i = std::max(start, selectionStart); i < std::min(end, selectionEnd); ++i) {
+    const auto point = view.position(i, first);
+    draw.addRectangle({point.x, point.y, view.advance, view.lineAdvance},
+                      Color{53, 74, 98, 255});
+  }
+  for (std::size_t i = start; i < std::min(end, text.size()); ++i) {
+    const auto point = view.position(i, first);
+    const bool inCrib = crib && i >= *crib && i - *crib < cribLength;
+    draw.addText(mono, text.substr(i, 1), point, view.size, inCrib ? amber : foreground);
+  }
+  if (caret && *caret >= start && *caret < end) {
+    const auto point = view.position(*caret, first);
+    draw.addRectangle({point.x - 1, point.y + 1, 1.5F, view.lineAdvance - 2}, foreground);
   }
   draw.resetScissor();
+  const auto last = view.lastScroll(text.size());
+  if (view.grouped && last > 0) {
+    const float track = bounds.height - 12;
+    const float fraction = static_cast<float>(view.rows) /
+                           static_cast<float>(last + view.rows);
+    const float thumb = std::max(10.0F, track * fraction);
+    const float y = bounds.y + 6 + (track - thumb) * static_cast<float>(first) /
+                                       static_cast<float>(last);
+    draw.addRectangle({right(bounds) - 6, bounds.y + 6, 2, track}, border);
+    draw.addRectangle({right(bounds) - 6, y, 2, thumb}, muted);
+  }
+}
+
+void drawChallengePreview(DrawList &draw, const Assets &assets,
+                          const PanelLayout &layout, Vector2 cursor,
+                          std::string_view payload, std::string_view status) {
+  const auto dialog = layout.shareDialog();
+  draw.addRectangle({0, 0, right(layout.body) + layout.body.x, layout.body.height},
+                    Color{0, 0, 0, 175});
+  draw.addBox(dialog, panel);
+  const float x = dialog.x + 20;
+  draw.addText(assets.ui, "Share challenge", {x, dialog.y + 18}, type::section);
+  draw.addText(assets.ui, "The ciphertext, crib, rings and selected hints are shared.",
+               {x, dialog.y + 49}, type::control, muted);
+  const Rectangle box{x, dialog.y + 77, dialog.width - 40, dialog.height - 144};
+  draw.addBox(box, well, border, 0.12F);
+  const auto &mono = assets.mono;
+  const float advance = mono.measure("W", type::caption).x;
+  if (advance > 0) {
+    const auto columns = std::max(std::size_t{1},
+        static_cast<std::size_t>((box.width - 24) / advance));
+    const auto lineAdvance = mono.lineAdvance(type::caption);
+    float y = box.y + 12;
+    while (!payload.empty()) {
+      const auto newline = payload.find('\n');
+      const auto count = std::min(newline, columns);
+      const auto line = payload.substr(0, count);
+      draw.addText(mono, line, {box.x + 12, y}, type::caption);
+      payload.remove_prefix(line.size() + (count == newline ? 1 : 0));
+      y += lineAdvance;
+    }
+  }
+  const auto copy = layout.shareCopy();
+  draw.addText(assets.ui, status,
+               {x, assets.ui.centeredLineTop(center(copy).y, type::control)},
+               type::control, amber);
+  button(draw, assets.ui, copy, "Copy challenge", cursor, true, ButtonTone::Primary);
+  button(draw, assets.ui, layout.shareClose(), "Close", cursor);
 }
 
 } // namespace
@@ -161,16 +349,16 @@ void tape(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
 void DecipherPanel::copySettings(enigma::MachineSettings settings) {
   clearPreview();
   if (!searchMode_) {
-    fields_[Start] = formatStarts(settings);
-    fields_[Rings] = formatRings(settings);
-    fields_[Leads] = formatLeads(settings.plugPairs);
+    setText(Start, formatStarts(settings));
+    setText(Rings, formatRings(settings));
+    setText(Leads, formatLeads(settings.plugPairs));
     knownRotors_ = settings.rotorTypes;
     knownReflector_ = settings.reflectorIndex;
     status_ = "Workbench key copied";
   } else {
     settings.rotorCount = rotorCount;
-    fields_[SearchRings] = formatRings(settings);
-    fields_[SearchLeads] = formatLeads(settings.plugPairs);
+    setText(SearchRings, formatRings(settings));
+    setText(SearchLeads, formatLeads(settings.plugPairs));
     boardMode_ = PlugboardMode::Known;
     status_ = "First three rings and plugboard copied";
   }
@@ -190,22 +378,101 @@ void DecipherPanel::loadChallenge() {
   }
   key.reflectorIndex = std::uniform_int_distribution<int>(1, 2)(random);
 
-  clearPreview(true);
-  fields_[Ciphertext] = enigma::makeMachine(key).processString(std::string(message));
-  fields_[Crib] = message.substr(0, 53);
-  fields_[SearchRings] = formatRings(key);
-  fields_[SearchLeads] = formatLeads(key.plugPairs);
-  fields_[Offset] = "1";
-  rotorScope_ = RotorScope::FirstThree;
-  reflectorScope_ = ReflectorScope::Both;
-  boardMode_ = PlugboardMode::Known;
-  focus_ = Crib;
-  replace_ = false;
+  auto request = parseSearch(
+      enigma::makeMachine(key).processString(std::string(message)),
+      std::string(message.substr(0, 53)), formatRings(key), "1",
+      PlugboardMode::Known, formatLeads(key.plugPairs));
+  request.rotors = RotorScope::FirstThree;
+  request.reflectors = ReflectorScope::Both;
+  loadSearch(std::move(request));
   status_ = "Challenge ready. Run or step to find its key.";
+}
+
+void DecipherPanel::createChallenge(const Session &session) {
+  auto key = session.settings();
+  auto models = std::span(key.rotorTypes).first<rotorCount>();
+  auto sorted = std::array{models[0], models[1], models[2]};
+  std::ranges::sort(sorted);
+  if (key.rotorCount != rotorCount || key.reflectorIndex < 1 || key.reflectorIndex > 2 ||
+      sorted.front() < 0 || sorted.back() >= 5 ||
+      std::ranges::adjacent_find(sorted) != sorted.end()) {
+    throw std::invalid_argument("Use three distinct rotors I–V and reflector B or C");
+  }
+
+  auto request = parseSearch(session.output(), "", formatRings(key), "",
+                             PlugboardMode::Unknown, "");
+  request.rotors = RotorScope::FirstFive;
+  request.reflectors = ReflectorScope::Both;
+  loadSearch(std::move(request));
+  challengeSource_.emplace(ChallengeSource{session.input(), std::move(key)});
+  status_ = "Choose a crib and hints, then select Preview share.";
+}
+
+void DecipherPanel::loadSearch(SearchRequest request) {
+  auto rings = formatRings(request.rings);
+  auto pairs = formatLeads(request.knownLeads);
+  auto position = formatPosition(request);
+  clearPreview(true);
+  challengeSource_.reset();
+  setText(Ciphertext, std::move(request.ciphertext));
+  setText(Crib, std::move(request.crib));
+  setText(SearchRings, std::move(rings));
+  setText(SearchLeads, std::move(pairs));
+  setText(Offset, std::move(position));
+  rotorScope_ = request.rotors;
+  reflectorScope_ = request.reflectors;
+  boardMode_ = request.plugboard;
+  focus(Crib);
+}
+
+SearchRequest DecipherPanel::searchInputs() const {
+  auto request = parseSearch(
+      fields_[Ciphertext], fields_[Crib], fields_[SearchRings], fields_[Offset],
+      boardMode_, boardMode_ == PlugboardMode::Unknown ? "" : fields_[SearchLeads]);
+  request.rotors = rotorScope_;
+  request.reflectors = reflectorScope_;
+  return request;
+}
+
+void DecipherPanel::previewChallenge() {
+  const auto request = searchInputs();
+  auto payload = encodeChallenge(request);
+  if (challengeSource_) {
+    const auto &[plaintext, key] = *challengeSource_;
+    const auto offset = request.cribOffset;
+    if ((offset && !std::string_view(plaintext).substr(*offset).starts_with(request.crib)) ||
+        (!offset && plaintext.find(request.crib) == std::string::npos)) {
+      throw std::invalid_argument("The crib must match your plaintext at that position");
+    }
+    if (!std::ranges::equal(request.rings, std::span(key.rings).first<rotorCount>())) {
+      throw std::invalid_argument("The challenge rings must match your message key");
+    }
+    constexpr std::array fixed{0, 1, 2};
+    const auto models = std::span(key.rotorTypes).first<rotorCount>();
+    if ((request.rotors == RotorScope::Fixed && !std::ranges::equal(models, fixed)) ||
+        (request.rotors == RotorScope::FirstThree && std::ranges::max(models) >= 3)) {
+      throw std::invalid_argument("Choose a rotor scope that includes your message key");
+    }
+    if (request.reflectors != ReflectorScope::Both &&
+        request.reflectors != (key.reflectorIndex == 1 ? ReflectorScope::B : ReflectorScope::C)) {
+      throw std::invalid_argument("Choose a reflector scope that includes your message key");
+    }
+    if (!std::ranges::all_of(request.knownLeads, [&](enigma::PlugPair lead) {
+          return containsLead(key.plugPairs, lead);
+        }) || (request.plugboard == PlugboardMode::Known &&
+               request.knownLeads.size() != key.plugPairs.size())) {
+      throw std::invalid_argument("Match the message pairs, or use Known leads to share a subset");
+    }
+  }
+  sharePreview_ = std::move(payload);
+  shareStatus_.clear();
+  focusedButton_ = PreviewShare;
+  focusedShare_ = ShareCopy;
 }
 
 void DecipherPanel::clearPreview(bool both) {
   status_.clear();
+  textStates_[Plaintext] = {};
   if (!searchMode_ || both) {
     knownPlaintext_.clear();
   }
@@ -213,17 +480,60 @@ void DecipherPanel::clearPreview(bool both) {
     candidates_.clear();
     progress_ = {};
     selected_ = 0;
+    submittedSetup_ = {};
+    submittedLeads_.clear();
+    searchOutcome_.clear();
   }
 }
 
+void DecipherPanel::clearForEdit() {
+  const bool editingCiphertext = focus_ == Ciphertext;
+  clearPreview(editingCiphertext);
+  if (editingCiphertext) {
+    challengeSource_.reset();
+  }
+}
+
+void DecipherPanel::focus(Field field) {
+  if (focus_ != field) {
+    auto &previous = textStates_[focus_];
+    previous.anchor = previous.caret;
+    focus_ = field;
+  }
+  selecting_ = false;
+}
+
+void DecipherPanel::setText(Field field, std::string value) {
+  const auto length = value.size();
+  fields_[field] = std::move(value);
+  textStates_[field] = {.caret = length, .anchor = length, .scroll = {}};
+}
+
+void DecipherPanel::replaceSelection(std::string_view replacement) {
+  auto &state = textStates_[focus_];
+  const auto [first, last] = std::minmax(state.caret, state.anchor);
+  auto &value = fields_[focus_];
+  const auto cursor = first + replacement.size();
+  if (std::string_view(value).substr(first, last - first) != replacement) {
+    value.replace(first, last - first, replacement);
+    clearForEdit();
+  }
+  state.caret = cursor;
+  state.anchor = cursor;
+}
+
 void DecipherPanel::edit(std::string_view text) {
-  auto value = replace_ ? std::string{} : fields_[focus_];
   const bool message = focus_ == Ciphertext || focus_ == Crib;
   const bool letters = message || focus_ == Start;
   const bool leads = focus_ == Leads || focus_ == SearchLeads;
   const auto limit = message           ? enigma::messageLimit
                      : focus_ == Start ? enigma::maximumRotorCount
                                        : 48;
+  const auto &state = textStates_[focus_];
+  const auto [first, last] = std::minmax(state.caret, state.anchor);
+  const auto available = limit - (fields_[focus_].size() - (last - first));
+  std::string replacement;
+  bool full = false;
   for (const char character : text) {
     const char letter = enigma::normalizeLetter(character);
     const bool separator = character == ' ' || character == ',';
@@ -237,25 +547,19 @@ void DecipherPanel::edit(std::string_view text) {
       accepted = character;
     }
     if (accepted != 0) {
-      if (value.size() == limit) {
-        if (value != fields_[focus_]) {
-          clearPreview(focus_ == Ciphertext);
-          fields_[focus_] = std::move(value);
-        }
-        replace_ = false;
-        status_ = message ? "The message accepts up to 240 letters"
-                          : "This field is full";
-        return;
+      if (replacement.size() == available) {
+        full = true;
+        break;
       }
-      value.push_back(accepted);
+      replacement.push_back(accepted);
     }
   }
-  if (!value.empty() || !replace_) {
-    if (value != fields_[focus_]) {
-      clearPreview(focus_ == Ciphertext);
-      fields_[focus_] = std::move(value);
-    }
-    replace_ = false;
+  if (!replacement.empty()) {
+    replaceSelection(replacement);
+  }
+  if (full) {
+    status_ = message ? "The message accepts up to 240 letters"
+                      : "This field is full";
   }
 }
 
@@ -275,12 +579,9 @@ void DecipherPanel::run(bool step) {
       return;
     }
 
-    auto request = parseSearch(
-        fields_[Ciphertext], fields_[Crib], fields_[SearchRings],
-        fields_[Offset], boardMode_,
-        boardMode_ == PlugboardMode::Unknown ? "" : fields_[SearchLeads]);
-    request.rotors = rotorScope_;
-    request.reflectors = reflectorScope_;
+    auto request = searchInputs();
+    submittedSetup_ = describeSearch(request);
+    submittedLeads_ = request.knownLeads;
     cribLength_ = fields_[Crib].size();
     pausedAtCheckpoint_ = false;
     {
@@ -319,6 +620,9 @@ void DecipherPanel::run(bool step) {
       }
     });
     running_ = true;
+    if (focusedButton_ >= 0 && focusedButton_ != Back) {
+      focusedButton_ = Pause;
+    }
   } catch (const std::exception &error) {
     status_ = error.what();
   }
@@ -369,10 +673,14 @@ bool DecipherPanel::update() {
     changed = true;
   }
   if (!pendingCandidates_.empty()) {
+    const bool firstMatch = candidates_.empty();
     candidates_.insert(candidates_.end(),
                        std::make_move_iterator(pendingCandidates_.begin()),
                        std::make_move_iterator(pendingCandidates_.end()));
     pendingCandidates_.clear();
+    if (firstMatch) {
+      selectMatch(0);
+    }
     changed = true;
   }
   if (pendingResult_) {
@@ -382,12 +690,8 @@ bool DecipherPanel::update() {
     candidates_ = std::move(result.candidates);
     running_ = false;
     pausedAtCheckpoint_ = false;
-    if (result.status == SearchStatus::Complete && candidates_.empty()) {
-      status_ = progress_.viableAlignments == 0 ? "No viable crib positions"
-                                                : "No match in this search";
-    } else {
-      status_ = statusText(result.status);
-    }
+    status_.clear();
+    searchOutcome_ = searchOutcome(result);
     changed = true;
   } else if (!pendingError_.empty()) {
     running_ = false;
@@ -395,38 +699,188 @@ bool DecipherPanel::update() {
     status_ = std::exchange(pendingError_, {});
     changed = true;
   }
+  if (!running_ && (focusedButton_ == Pause || focusedButton_ == Cancel)) {
+    focusedButton_ = Run;
+  }
   return changed && open_;
 }
 
-std::string_view DecipherPanel::plaintext() const {
-  if (!searchMode_) {
-    return knownPlaintext_;
-  }
-  return !candidates_.empty()
-             ? std::string_view(candidates_[selected_].plaintext)
-             : std::string_view{};
+const Candidate *DecipherPanel::selectedMatch() const {
+  return searchMode_ && !candidates_.empty() ? &candidates_[selected_] : nullptr;
 }
 
-std::optional<bool> DecipherPanel::handle(const InputEvent &event,
-                                          const PlatformContext &platform,
-                                          Session &session, int width,
-                                          int height) {
+void DecipherPanel::selectMatch(std::size_t index) {
+  selected_ = index;
+  textStates_[Ciphertext].scroll.reset();
+  textStates_[Plaintext] = {};
+}
+
+std::string_view DecipherPanel::text(Field field) const {
+  if (field != Plaintext) {
+    return fields_[field];
+  }
+  const auto *match = selectedMatch();
+  return match ? std::string_view(match->plaintext)
+               : searchMode_ ? std::string_view{} : knownPlaintext_;
+}
+
+std::optional<std::size_t> DecipherPanel::cribHighlight(Field field) const {
+  if (const auto *match = selectedMatch(); match && (field == Ciphertext || field == Plaintext)) {
+    return match->cribOffset;
+  }
+  return {};
+}
+
+FocusTargets DecipherPanel::focusTargets(int width, int height) const {
   const auto layout = panelLayout(width, height);
-  const bool click = event.type == EventType::MouseButton &&
-                     event.action == GLFW_PRESS &&
-                     event.button == GLFW_MOUSE_BUTTON_LEFT;
+  enum Group { Tabs = 1, Scopes, Board, SearchActions, Matches, Output, ShareDialog };
+  if (!sharePreview_.empty()) {
+    return {{ShareCopy, layout.shareCopy(), ShareDialog},
+            {ShareClose, layout.shareClose(), ShareDialog}};
+  }
+  FocusTargets targets{{Back, layout.back()}};
+  if (!running_) {
+    targets.push_back({KnownTab, layout.knownTab(), Tabs});
+    targets.push_back({SearchTab, layout.searchTab(), Tabs});
+    if (searchMode_) {
+      targets.push_back({TryChallenge, layout.challenge()});
+      targets.push_back({PreviewShare, layout.share()});
+      targets.push_back({ImportChallenge, layout.import()});
+    }
+    targets.push_back({UseSettings, layout.useSettings()});
+    targets.push_back({Ciphertext, layout.ciphertext()});
+    if (searchMode_) {
+      targets.push_back({Crib, layout.crib()});
+      targets.push_back({SearchRings, layout.rings(true)});
+      targets.push_back({Offset, layout.offset()});
+      for (int i = 0; i < 4; ++i) {
+        targets.push_back({RotorFixed + i, layout.scope(i), Scopes});
+      }
+      for (int i = 0; i < 3; ++i) {
+        targets.push_back({BoardUnknown + i, layout.boardMode(i), Board});
+      }
+      if (boardMode_ != PlugboardMode::Unknown) {
+        targets.push_back({SearchLeads, layout.leads(true)});
+      }
+    } else {
+      targets.push_back({Start, layout.start()});
+      targets.push_back({Rings, layout.rings(false)});
+      targets.push_back({Leads, layout.leads(false)});
+    }
+    targets.push_back({Run, layout.run(), SearchActions});
+  }
+  if (searchMode_) {
+    if (running_) {
+      targets.push_back({Pause, layout.pause(), SearchActions});
+    }
+    if (!running_ || isPaused()) {
+      targets.push_back({Step, layout.step(), SearchActions});
+    }
+    if (running_) {
+      targets.push_back({Cancel, layout.cancel(), SearchActions});
+    }
+    if (selected_ > 0) {
+      targets.push_back({PreviousMatch, layout.previous(), Matches});
+    }
+    if (selected_ + 1 < candidates_.size()) {
+      targets.push_back({NextMatch, layout.next(), Matches});
+    }
+  }
+  if (!text(Plaintext).empty()) {
+    targets.push_back({Plaintext, layout.preview(searchMode_)});
+    targets.push_back({CopyPlaintext, layout.copy(), Output});
+  }
+  if (selectedMatch()) {
+    targets.push_back({LoadKey, layout.loadKey(), Output});
+    targets.push_back({CopyKey, layout.copyKey(), Output});
+  }
+  return targets;
+}
+
+std::optional<bool> DecipherPanel::handle(const InputEvent &input,
+                                          const PlatformContext &platform,
+                                          Session &session, const FontAtlas &mono,
+                                          int width, int height) {
+  const auto layout = panelLayout(width, height);
+  auto event = input;
+  const bool sharing = !sharePreview_.empty();
+  if (open_ && input.type == EventType::Key && input.action != GLFW_RELEASE) {
+    const auto direction = arrowDirection(input.key);
+    const bool tab = input.key == GLFW_KEY_TAB;
+    const bool button = sharing || focusedButton_ >= 0;
+    const bool activate = input.key == GLFW_KEY_ENTER || input.key == GLFW_KEY_KP_ENTER ||
+                          input.key == GLFW_KEY_SPACE;
+    if (tab || (button && (activate || direction != Vector2{}))) {
+      const auto targets = focusTargets(width, height);
+      const int current = sharing ? focusedShare_ : button ? focusedButton_ : static_cast<int>(focus_);
+      if (activate && !tab) {
+        if (input.action != GLFW_PRESS) {
+          return false;
+        }
+        const auto *target = findFocus(targets, current);
+        if (!target) {
+          return false;
+        }
+        event = {.type = EventType::Activate, .cursor = center(target->bounds)};
+      } else {
+        const bool backwards = (static_cast<unsigned>(input.mods) & GLFW_MOD_SHIFT) != 0;
+        const auto *target = tab ? tabFocus(targets, current, backwards)
+                                 : arrowFocus(targets, current, direction);
+        if (target) {
+          if (sharing) {
+            focusedShare_ = target->id;
+          } else if (target->id < FieldCount) {
+            focusedButton_ = -1;
+            const auto field = static_cast<Field>(target->id);
+            focus(field);
+            textStates_[field].scroll.reset();
+          } else {
+            focusedButton_ = target->id;
+            selecting_ = false;
+          }
+        }
+        return true;
+      }
+    }
+  }
+  const bool mouseLeft = event.type == EventType::MouseButton &&
+                         event.button == GLFW_MOUSE_BUTTON_LEFT;
+  const bool click = event.type == EventType::Activate || (mouseLeft && event.action == GLFW_PRESS);
+  if (mouseLeft && click && !sharing) {
+    focusedButton_ = -1;
+  }
   const auto hit = [&](Rectangle bounds) {
     return checkCollisionPointRec(event.cursor, bounds);
   };
   if (!open_) {
     if (click && hit(layout.launcher)) {
       open_ = true;
+      focusedButton_ = -1;
+      if (event.type == EventType::Activate) {
+        focus(Ciphertext);
+      }
+      return true;
+    }
+    if (click && session.input().size() >= 2 &&
+        hit(makeLayout(width, height, session.rotorCount()).createChallenge)) {
+      open_ = true;
+      focusedButton_ = -1;
+      if (running_) {
+        worker_.request_stop();
+        worker_.join();
+        update();
+      }
+      searchMode_ = true;
+      try {
+        createChallenge(session);
+      } catch (const std::exception &error) {
+        status_ = error.what();
+      }
       return true;
     }
     return std::nullopt;
   }
-  if (event.type == EventType::WindowClose ||
-      event.type == EventType::WindowResize) {
+  if (event.type == EventType::WindowClose) {
     return std::nullopt;
   }
 
@@ -434,21 +888,136 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
   const bool press = key && event.action == GLFW_PRESS;
   const bool control = (static_cast<unsigned>(event.mods) &
                         static_cast<unsigned>(GLFW_MOD_CONTROL)) != 0;
+  const bool shift = (static_cast<unsigned>(event.mods) &
+                      static_cast<unsigned>(GLFW_MOD_SHIFT)) != 0;
+  if (sharing) {
+    if (event.type == EventType::WindowResize) {
+      return std::nullopt;
+    }
+    if ((click && hit(layout.shareClose())) || (press && event.key == GLFW_KEY_ESCAPE)) {
+      sharePreview_.clear();
+      return true;
+    }
+    if ((click && hit(layout.shareCopy())) || (press && control && event.key == GLFW_KEY_C)) {
+      const bool copied = platform.setClipboard && platform.setClipboard(sharePreview_);
+      shareStatus_ = copied ? "Challenge copied" : "Could not copy the challenge. Try again.";
+      return true;
+    }
+    return event.type == EventType::CursorPos;
+  }
   if ((click && hit(layout.back())) ||
       (press && event.key == GLFW_KEY_ESCAPE)) {
     worker_.request_stop();
     pausedAtCheckpoint_ = false;
+    selecting_ = false;
     open_ = false;
     return true;
   }
-  if ((press && control && event.key == GLFW_KEY_C) ||
-      (click && hit(layout.copy()))) {
-    if (!plaintext().empty()) {
-      platform.setClipboard(plaintext());
-      status_ = "Plaintext copied";
+
+  const std::array bounds{layout.ciphertext(), layout.crib(), layout.start(),
+                          layout.rings(false), layout.rings(true), layout.offset(),
+                          layout.leads(false), layout.leads(true), layout.preview(searchMode_)};
+  const auto viewFor = [&](Field field) {
+    return textLayout(mono, bounds[field], field == Ciphertext || field == Crib || field == Plaintext);
+  };
+  const auto currentScroll = [&](Field field, const TextLayout &view) {
+    const auto &state = textStates_[field];
+    return view.scrollPosition(state.scroll, text(field).size(), state.caret,
+                               cribHighlight(field));
+  };
+  const auto revealCaret = [&] {
+    const auto view = viewFor(focus_);
+    auto &state = textStates_[focus_];
+    state.scroll = view.reveal(currentScroll(focus_, view), state.caret);
+  };
+  const auto hitOffset = [&](Field field) {
+    const auto view = viewFor(field);
+    const auto first = static_cast<std::size_t>(currentScroll(field, view));
+    return view.hit(event.cursor, text(field).size(), first);
+  };
+  const auto scrollBy = [&](Field field, double amount) {
+    const auto view = viewFor(field);
+    textStates_[field].scroll = std::clamp(currentScroll(field, view) + amount, 0.0,
+        static_cast<double>(view.lastScroll(text(field).size())));
+  };
+  const auto startSelection = [&](Field field) {
+    const auto offset = hitOffset(field);
+    const bool extend = shift && focus_ == field;
+    focus(field);
+    auto &state = textStates_[field];
+    state.caret = offset;
+    if (!extend) {
+      state.anchor = offset;
+    }
+    revealCaret();
+    selecting_ = true;
+  };
+
+  if (event.type == EventType::WindowResize) {
+    if (!running_ && (textStates_[focus_].scroll || !cribHighlight(focus_))) {
+      revealCaret();
+    }
+    return std::nullopt;
+  }
+  if (event.type == EventType::Scroll) {
+    if (std::isfinite(event.scrollY)) {
+      for (const auto field : {Ciphertext, Crib, Plaintext}) {
+        if ((field != Crib || searchMode_) && hit(bounds[field])) {
+          scrollBy(field, -event.scrollY);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  if (mouseLeft) {
+    selecting_ = false;
+  }
+  if (selecting_ && event.type == EventType::CursorPos) {
+    const auto view = viewFor(focus_);
+    if (view.grouped && event.cursor.y < bounds[focus_].y) {
+      scrollBy(focus_, -1);
+    } else if (view.grouped && event.cursor.y > bottom(bounds[focus_])) {
+      scrollBy(focus_, 1);
+    }
+    textStates_[focus_].caret = hitOffset(focus_);
+    revealCaret();
+    return true;
+  }
+  if (click && hit(bounds[Plaintext]) && !text(Plaintext).empty()) {
+    startSelection(Plaintext);
+    return true;
+  }
+
+  auto &state = textStates_[focus_];
+  const auto length = text(focus_).size();
+  const bool textFocused = focusedButton_ < 0;
+  const bool editable = textFocused && !running_ && focus_ != Plaintext;
+  const bool copyAll = click && hit(layout.copy());
+  const bool cut = press && control && event.key == GLFW_KEY_X;
+  if (copyAll || cut || (press && control && event.key == GLFW_KEY_C)) {
+    const auto [first, last] = std::minmax(state.anchor, state.caret);
+    const bool copySelection = !copyAll && first != last &&
+                               (editable || (textFocused && focus_ == Plaintext));
+    if (cut && (!editable || !copySelection)) {
+      return false;
+    }
+    const auto toCopy = copySelection ? text(focus_).substr(first, last - first) : text(Plaintext);
+    if (!toCopy.empty()) {
+      const bool copied = platform.setClipboard && platform.setClipboard(toCopy);
+      if (cut && copied) {
+        replaceSelection({});
+        revealCaret();
+        status_ = "Selection cut";
+      } else if (copySelection) {
+        status_ = copied ? "Selection copied" : "Could not copy selection";
+      } else {
+        status_ = copied ? "Plaintext copied" : "Could not copy plaintext";
+      }
     }
     return true;
   }
+
   if (searchMode_) {
     if (running_ && click && hit(layout.cancel())) {
       worker_.request_stop();
@@ -465,9 +1034,22 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
       stepSearch();
       return true;
     }
-    if (click && !candidates_.empty() && hit(layout.loadKey())) {
+    const auto *match = selectedMatch();
+    if (click && match && hit(layout.copyKey())) {
+      std::string keyText;
+      for (const auto &line : describeKey(*match, submittedLeads_)) {
+        if (!keyText.empty()) {
+          keyText += '\n';
+        }
+        keyText += line;
+      }
+      const bool copied = platform.setClipboard && platform.setClipboard(keyText);
+      status_ = copied ? "Key copied" : "Could not copy key";
+      return true;
+    }
+    if (click && match && hit(layout.loadKey())) {
       try {
-        session.applySettings(candidates_[selected_].settings);
+        session.applySettings(match->settings);
         status_ = "Preview key loaded in Workbench";
       } catch (const std::exception &error) {
         status_ = error.what();
@@ -475,43 +1057,93 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
       return true;
     }
     if (click && hit(layout.previous()) && selected_ > 0) {
-      --selected_;
+      selectMatch(selected_ - 1);
+      if (focusedButton_ == PreviousMatch && selected_ == 0) {
+        focusedButton_ = NextMatch;
+      }
       return true;
     }
     if (click && hit(layout.next()) && selected_ + 1 < candidates_.size()) {
-      ++selected_;
+      selectMatch(selected_ + 1);
+      if (focusedButton_ == NextMatch && selected_ + 1 == candidates_.size()) {
+        focusedButton_ = PreviousMatch;
+      }
+      return true;
+    }
+  }
+  if (key && (editable || (textFocused && focus_ == Plaintext))) {
+    const auto view = viewFor(focus_);
+    if (view.grouped && (event.key == GLFW_KEY_PAGE_UP || event.key == GLFW_KEY_PAGE_DOWN)) {
+      const auto page = static_cast<double>(std::max(std::size_t{1}, view.rows - 1));
+      scrollBy(focus_, event.key == GLFW_KEY_PAGE_UP ? -page : page);
+      return true;
+    }
+    const auto [first, last] = std::minmax(state.anchor, state.caret);
+    auto target = state.caret;
+    bool navigation = true;
+    switch (event.key) {
+    case GLFW_KEY_LEFT:
+      target = !shift && first != last ? first : target - (target > 0 ? 1 : 0);
+      break;
+    case GLFW_KEY_RIGHT:
+      target = !shift && first != last ? last : std::min(target + 1, length);
+      break;
+    case GLFW_KEY_UP:
+      target = view.grouped && target >= view.columns ? target - view.columns : 0;
+      break;
+    case GLFW_KEY_DOWN:
+      target = view.grouped ? std::min(target + view.columns, length) : length;
+      break;
+    case GLFW_KEY_HOME:
+      target = 0;
+      break;
+    case GLFW_KEY_END:
+      target = length;
+      break;
+    default:
+      navigation = false;
+      if (press && control && event.key == GLFW_KEY_A) {
+        state.anchor = 0;
+        state.caret = length;
+        revealCaret();
+        return true;
+      }
+      if (editable && press && control && event.key == GLFW_KEY_V && platform.getClipboard) {
+        edit(platform.getClipboard());
+        revealCaret();
+        return true;
+      }
+      if (editable && (event.key == GLFW_KEY_BACKSPACE || event.key == GLFW_KEY_DELETE)) {
+        if (first == last) {
+          state.anchor = event.key == GLFW_KEY_BACKSPACE
+                             ? target - (target > 0 ? 1 : 0) : std::min(target + 1, length);
+        }
+        replaceSelection({});
+        revealCaret();
+        return true;
+      }
+      break;
+    }
+    if (navigation) {
+      state.caret = target;
+      if (!shift) {
+        state.anchor = target;
+      }
+      revealCaret();
       return true;
     }
   }
   if (running_) {
     return event.type == EventType::CursorPos;
   }
-  if (press && control && event.key == GLFW_KEY_V) {
-    edit(platform.getClipboard());
-    return true;
-  }
-  if (press && control && event.key == GLFW_KEY_A) {
-    replace_ = true;
-    return true;
-  }
-  if (key && event.key == GLFW_KEY_BACKSPACE) {
-    if (!fields_[focus_].empty()) {
-      clearPreview(focus_ == Ciphertext);
-      if (replace_) {
-        fields_[focus_].clear();
-      } else {
-        fields_[focus_].pop_back();
-      }
-    }
-    replace_ = false;
-    return true;
-  }
-  if (event.type == EventType::Char && !control && event.codepoint < 128) {
+  if (editable && event.type == EventType::Char && !control && event.codepoint < 128) {
     const char character = static_cast<char>(event.codepoint);
     edit(std::string_view(&character, 1));
+    revealCaret();
     return true;
   }
-  if ((click && hit(layout.run())) || (press && event.key == GLFW_KEY_ENTER)) {
+  if ((click && hit(layout.run())) ||
+      (press && textFocused && (event.key == GLFW_KEY_ENTER || event.key == GLFW_KEY_KP_ENTER))) {
     run();
     return true;
   }
@@ -521,8 +1153,8 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
 
   if (hit(layout.knownTab()) || hit(layout.searchTab())) {
     searchMode_ = hit(layout.searchTab());
-    focus_ = Ciphertext;
-    replace_ = false;
+    focus(Ciphertext);
+    textStates_[Plaintext] = {};
     status_.clear();
   } else if (searchMode_ && hit(layout.challenge())) {
     try {
@@ -530,20 +1162,35 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
     } catch (const std::exception &error) {
       status_ = error.what();
     }
+  } else if (searchMode_ && hit(layout.share())) {
+    try {
+      previewChallenge();
+    } catch (const std::exception &error) {
+      status_ = error.what();
+    }
+  } else if (searchMode_ && hit(layout.import())) {
+    try {
+      if (!platform.getClipboard) {
+        throw std::invalid_argument("Clipboard is unavailable");
+      }
+      loadSearch(decodeChallenge(platform.getClipboard()));
+      status_ = "Challenge imported. Run or step to find its key.";
+    } catch (const std::exception &error) {
+      status_ = error.what();
+    }
   } else if (hit(layout.useSettings())) {
     copySettings(session.settings());
   } else {
-    const auto select = [&](Field field, Rectangle bounds) {
-      if (hit(bounds)) {
-        focus_ = field;
-        replace_ = false;
+    const auto select = [&](Field field) {
+      if (hit(bounds[field])) {
+        startSelection(field);
       }
     };
-    select(Ciphertext, layout.ciphertext());
-    select(searchMode_ ? SearchRings : Rings, layout.rings(searchMode_));
+    select(Ciphertext);
+    select(searchMode_ ? SearchRings : Rings);
     if (searchMode_) {
-      select(Crib, layout.crib());
-      select(Offset, layout.offset());
+      select(Crib);
+      select(Offset);
       for (std::size_t i = 0; i < rotorScopes.size(); ++i) {
         if (hit(layout.scope(static_cast<int>(i))) && rotorScope_ != rotorScopes[i]) {
           rotorScope_ = rotorScopes[i];
@@ -561,7 +1208,7 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
           boardMode_ = boardModes[i];
           clearPreview();
           if (boardMode_ == PlugboardMode::Unknown && focus_ == SearchLeads) {
-            focus_ = Crib;
+            focus(Crib);
           }
         }
       }
@@ -570,11 +1217,11 @@ std::optional<bool> DecipherPanel::handle(const InputEvent &event,
           boardMode_ = PlugboardMode::Partial;
           clearPreview();
         }
-        select(SearchLeads, layout.leads(true));
+        select(SearchLeads);
       }
     } else {
-      select(Start, layout.start());
-      select(Leads, layout.leads(false));
+      select(Start);
+      select(Leads);
     }
   }
   return true;
@@ -604,6 +1251,8 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
          selection(searchMode_));
   if (searchMode_) {
     button(draw, ui, layout.challenge(), "Try challenge", cursor, !running_);
+    button(draw, ui, layout.share(), "Preview share", cursor, !running_);
+    button(draw, ui, layout.import(), "Import challenge", cursor, !running_);
   }
   draw.addBox(layout.form, panel);
   draw.addBox(layout.results, panel);
@@ -611,42 +1260,42 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
                                                        "Use Workbench key", cursor,
          !running_);
 
-  const Candidate *match = searchMode_ && !candidates_.empty()
-                               ? &candidates_[selected_] : nullptr;
+  const auto *match = selectedMatch();
 
-  const auto field = [&](Field id, Rectangle bounds, std::string_view label,
-                         bool enabled = true,
-                         std::string_view placeholder = {},
-                         bool showPlaceholder = false) {
-    const bool focused = focus_ == id && enabled && !running_;
-    draw.addText(ui, label, {bounds.x, bounds.y - 22}, type::control,
-                 enabled ? foreground : muted);
-    draw.addBox(bounds, focused && replace_ ? amberWell : well,
-                focused ? amber : border, 0.15F);
-    if (id == Ciphertext || id == Crib) {
-      if (fields_[id].empty()) {
-        draw.addText(ui, placeholder, {bounds.x + 10, bounds.y + 10},
-                     type::control, muted);
-      } else {
-        const bool highlight = id == Ciphertext && match;
-        tape(draw, mono, bounds, fields_[id], highlight ? match->cribOffset : 0,
-             highlight ? cribLength_ : 0, true);
-      }
-    } else if (enabled) {
-      const float textTop = mono.centeredLineTop(center(bounds).y, type::body);
-      const bool empty = showPlaceholder || fields_[id].empty();
-      draw.setScissor(insetBy(bounds, 5));
-      draw.addText(mono, empty ? placeholder : std::string_view(fields_[id]),
-                   {bounds.x + 10, textTop}, type::body,
-                   empty ? muted : foreground);
-      draw.resetScissor();
+  const auto drawInput = [&](Field id, Rectangle bounds, std::string_view placeholder = {},
+                             bool showPlaceholder = false) {
+    const bool focused = focusedButton_ < 0 && focus_ == id && (!running_ || id == Plaintext);
+    const bool grouped = id == Ciphertext || id == Crib || id == Plaintext;
+    const auto view = textLayout(mono, bounds, grouped);
+    const auto value = showPlaceholder ? std::string_view{} : text(id);
+    const auto &state = textStates_[id];
+    const auto crib = cribHighlight(id);
+    const auto first = static_cast<std::size_t>(
+        view.scrollPosition(state.scroll, value.size(), state.caret, crib));
+    draw.addBox(bounds, well, border, 0.15F);
+    if (value.empty()) {
+      draw.addText(grouped ? ui : mono, placeholder, {view.area.x, view.area.y},
+                   grouped ? type::control : view.size, muted);
+    }
+    const auto caret = focused && !showPlaceholder
+                           ? std::optional<std::size_t>(state.caret) : std::nullopt;
+    drawTextBox(draw, mono, bounds, view, value, first, caret, state.anchor, crib, cribLength_);
+    if (focused) {
+      draw.addFocusOutline(bounds);
     }
   };
-  field(Ciphertext, layout.ciphertext(), "Ciphertext", true, "Type or paste ciphertext");
+
+  const auto field = [&](Field id, Rectangle bounds, std::string_view label,
+                         std::string_view placeholder = {},
+                         bool showPlaceholder = false) {
+    draw.addText(ui, label, {bounds.x, bounds.y - 22}, type::control);
+    drawInput(id, bounds, placeholder, showPlaceholder);
+  };
+  field(Ciphertext, layout.ciphertext(), "Ciphertext", "Type or paste ciphertext");
   if (searchMode_) {
     field(Crib, layout.crib(), "Crib (expected plaintext)");
     field(SearchRings, layout.rings(true), "Rings (01-26, left to right)");
-    field(Offset, layout.offset(), "Crib position", true, "Auto");
+    field(Offset, layout.offset(), "Crib position", "Auto");
     for (std::size_t i = 0; i < rotorScopes.size(); ++i) {
       button(draw, ui, layout.scope(static_cast<int>(i)), rotorLabels[i], cursor,
              !running_, selection(rotorScope_ == rotorScopes[i]));
@@ -658,9 +1307,12 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
       button(draw, ui, layout.boardMode(static_cast<int>(i)), boardLabels[i],
              cursor, !running_, selection(boardMode_ == boardModes[i]));
     }
-    field(SearchLeads, layout.leads(true), "Plugboard pairs (AZ BY)", true,
-          boardMode_ == PlugboardMode::Unknown ? "Click to enter known pairs" : "",
+    field(SearchLeads, layout.leads(true), "Plugboard pairs (AZ BY)",
+          boardMode_ == PlugboardMode::Unknown ? "Enter known pairs" : "",
           boardMode_ == PlugboardMode::Unknown);
+    draw.addText(ui, boardHelp[boardIndex(boardMode_)],
+                 {layout.form.x + 16, bottom(layout.leads(true)) + 7},
+                 type::control, muted);
   } else {
     field(Start, layout.start(), "Starting windows (3-5 letters)");
     field(Rings, layout.rings(false), "Rings (01-26, left to right)");
@@ -684,24 +1336,35 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
   const float resultX = layout.results.x + 16;
   draw.addText(ui, searchMode_ ? "Bombe results" : "Plaintext", {resultX, 156},
                type::section);
-  draw.addText(ui, status_, {resultX, 191}, type::body, amber);
+  const auto &status = searchMode_ && status_.empty() ? searchOutcome_ : status_;
+  draw.addText(ui, status, {resultX, searchMode_ ? 180.0F : 191.0F},
+               searchMode_ ? type::control : type::body, amber);
   if (searchMode_) {
+    draw.addText(ui, submittedSetup_[0], {resultX, 201}, type::caption, foreground);
+    draw.addText(ui, submittedSetup_[1], {resultX, 218}, type::caption, muted);
     const float drumsRight = right(layout.results) - 20;
     const float drumsWidth = 230;
     const float drumsX = drumsRight - drumsWidth;
-    const float drumsY = 215;
+    const float drumsY = 233;
     const float drumsHeight = 77;
 
-    draw.addText(mono, std::to_string(progress_.viableAlignments) + "/" +
-                           std::to_string(progress_.alignments) + " viable positions",
-                 {resultX, 222}, type::caption, muted);
-    draw.addText(mono, std::to_string(progress_.settingsChecked) + "/" +
-                           std::to_string(progress_.totalSettings) + " checked",
-                 {resultX, 241}, type::caption, muted);
-    draw.addText(mono, std::to_string(candidates_.size()) +
-                           (candidates_.size() == 1 ? " match" : " matches"),
-                 {resultX, 260}, type::caption, candidates_.empty() ? muted : amber);
-    const Rectangle meter{resultX, 283, drumsX - resultX - 14, 4};
+    if (progress_.alignments > 0) {
+      draw.addText(mono, std::to_string(progress_.viableAlignments) + "/" +
+                             std::to_string(progress_.alignments) + " viable positions",
+                   {resultX, 237}, type::caption, muted);
+      draw.addText(mono, std::to_string(progress_.settingsChecked) + "/" +
+                             std::to_string(progress_.totalSettings) + " settings",
+                   {resultX, 255}, type::caption, muted);
+      auto matches = std::to_string(candidates_.size()) +
+                     (candidates_.size() == 1 ? " match" : " matches");
+      if (progress_.work > progress_.settingsChecked) {
+        matches += " · " + std::to_string(progress_.work - progress_.settingsChecked) +
+                   " plug tests";
+      }
+      draw.addText(mono, matches, {resultX, 273}, type::caption,
+                   candidates_.empty() ? muted : amber);
+    }
+    const Rectangle meter{resultX, 295, drumsX - resultX - 14, 4};
     draw.addRectangle(meter, border);
     if (progress_.totalSettings > 0) {
       auto fill = meter;
@@ -768,11 +1431,7 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
                            type::caption, muted);
     }
   }
-  std::size_t highlight = 0;
-  std::size_t highlightedLength = 0;
   if (match) {
-    highlight = match->cribOffset;
-    highlightedLength = cribLength_;
     button(draw, ui, layout.previous(), "Previous", cursor, selected_ > 0);
     button(draw, ui, layout.next(), "Next", cursor,
            selected_ + 1 < candidates_.size());
@@ -781,37 +1440,41 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
                             std::to_string(candidates_.size());
     draw.addCenteredText(ui, matchLabel,
                          {matchLabelX, center(layout.previous()).y}, type::control);
-    draw.addText(mono, formatProfile(match->settings), {resultX, 340}, type::body);
-    draw.addText(mono, "Start " + formatStarts(match->settings) + "  /  Rings " +
-                           formatRings(match->settings),
-                 {resultX, 362}, type::control);
-    const auto leads = formatLeads(match->settings.plugPairs);
-    draw.addText(mono, "Leads " + (leads.empty() ? std::string("none") : leads),
-                 {resultX, 383}, type::control);
-    draw.addText(mono, "Crib position " + std::to_string(match->cribOffset + 1),
-                 {resultX, 405}, type::control, muted);
-    if (!match->unresolvedSockets.empty()) {
-      draw.addText(mono, "Assumed unplugged " + match->unresolvedSockets,
-                   {resultX, 425}, type::caption, muted);
+    const auto lines = describeKey(*match, submittedLeads_);
+    constexpr std::array rows{346.0F, 367.0F, 387.0F, 407.0F, 426.0F};
+    constexpr std::array sizes{type::body, type::control, type::control,
+                               type::control, type::caption};
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      draw.addText(mono, lines[i], {resultX, rows[i]}, sizes[i],
+                   i == lines.size() - 1 ? muted : foreground);
     }
   }
   if (searchMode_) {
     draw.addText(ui, "Plaintext preview", {resultX, layout.preview(true).y - 23},
                  type::control, muted);
   }
-  draw.addBox(layout.preview(searchMode_), well, border, 0.09F);
-  tape(draw, mono, layout.preview(searchMode_), plaintext(), highlight,
-       highlightedLength);
+  drawInput(Plaintext, layout.preview(searchMode_));
   button(draw, ui, layout.copy(), "Copy plaintext", cursor,
-         !plaintext().empty());
+         !text(Plaintext).empty());
   if (match) {
     button(draw, ui, layout.loadKey(), "Load key", cursor);
+    button(draw, ui, layout.copyKey(), "Copy key", cursor);
   }
-  draw.addText(ui, searchMode_ ? "Ctrl+V  Paste    ·    F6  Pause / resume    ·    F7  Step    ·    Esc  Back"
-                              : "Ctrl+V  Paste    ·    Ctrl+A  Select field    ·    Esc  Back",
+  draw.addText(ui, searchMode_ ? "Tab  Focus    ·    Ctrl+C  Copy    ·    Ctrl+V  Paste    ·    PgUp / PgDn  Scroll tape    ·    F6  Pause / resume    ·    F7  Step    ·    Esc  Back"
+                              : "Tab  Focus    ·    Ctrl+C  Copy    ·    Ctrl+V  Paste    ·    PgUp / PgDn  Scroll tape    ·    Esc  Back",
                {layout.body.x, ui.centeredLineTop(static_cast<float>(height) - 22,
                                                  type::control)},
                type::control, muted);
+  if (!sharePreview_.empty()) {
+    drawChallengePreview(draw, assets, layout, cursor, sharePreview_, shareStatus_);
+  }
+  const int activeButton = sharePreview_.empty() ? focusedButton_ : focusedShare_;
+  if (activeButton >= 0) {
+    const auto targets = focusTargets(width, height);
+    if (const auto *target = findFocus(targets, activeButton)) {
+      draw.addFocusOutline(target->bounds);
+    }
+  }
 }
 
 } // namespace bombe
