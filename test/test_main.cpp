@@ -304,6 +304,43 @@ TEST_CASE("Responsive layout preserves minimum bounds and rotor counts",
     CHECK(clampedMin.rotorRows[0].bounds == three.rotorRows[0].bounds);
     CHECK(clampedMax.rotorRows[4].bounds == five.rotorRows[4].bounds);
   }
+
+  SECTION("Tapes grow while keys, sockets and overlays fit the window") {
+    const auto contains = [](Rectangle outer, Rectangle inner) {
+      return checkCollisionPointRec({inner.x, inner.y}, outer) &&
+             checkCollisionPointRec({right(inner), bottom(inner)}, outer);
+    };
+    constexpr std::array sizes{std::pair{minimumWidth, minimumHeight},
+                               std::pair{defaultWidth, defaultHeight},
+                               std::pair{3440, 1080}};
+    for (const auto &[width, height] : sizes) {
+      const Rectangle window{0, 0, static_cast<float>(width), static_cast<float>(height)};
+      for (const auto count : {minimumRotorCount, maximumRotorCount}) {
+        const auto layout = makeLayout(width, height, count);
+        CHECK(contains(window, layout.content));
+        CHECK(center(layout.content).x == center(window).x);
+        CHECK(contains(window, layout.presetsMenu));
+        CHECK(contains(layout.photoViewer, layout.closePhoto));
+        CHECK(contains(layout.message, layout.createChallenge));
+        CHECK(bottom(layout.message) < layout.lampboard.y);
+        CHECK(bottom(layout.lampboard) < layout.keyboard.y);
+        CHECK(bottom(layout.rotors) < layout.plugboard.y);
+        CHECK(contains(layout.rotors, layout.rotorRows[count - 1].bounds));
+        for (const auto key : layout.keys) {
+          CHECK(contains(layout.keyboard, key));
+        }
+        for (const auto point : layout.plugCenters) {
+          const float radius = layout.plugRadius + 1;
+          CHECK(contains(layout.plugboard, {point.x - radius, point.y - radius,
+                                           2 * radius, 2 * radius}));
+          CHECK(point.y + radius < layout.clearPlugboard.y);
+        }
+      }
+    }
+    const auto compact = makeLayout(minimumWidth, minimumHeight, maximumRotorCount);
+    const auto roomy = makeLayout(defaultWidth, defaultHeight, maximumRotorCount);
+    CHECK(roomy.message.height > compact.message.height);
+  }
 }
 
 TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
@@ -378,6 +415,20 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     ctrlV.action = 1;
     CHECK(handleEvent(session, layout, state, ctrlV, platform, shouldClose));
     CHECK(session.input() == out);
+  }
+
+  SECTION("A resized round key responds on its face") {
+    CHECK(handleEvent(session, layout, state, {.type = EventType::WindowResize,
+                                              .width = 3440, .height = 1080},
+                      platform, shouldClose));
+    const auto key = layout.keys[idx(charToIndex('Q'))];
+    InputEvent click{.type = EventType::MouseButton, .action = 1,
+                     .cursor = {key.x + 1, key.y + 1}};
+    CHECK(handleEvent(session, layout, state, click, platform, shouldClose));
+    CHECK(session.input().empty());
+    click.cursor = center(key);
+    CHECK(handleEvent(session, layout, state, click, platform, shouldClose));
+    CHECK(session.input() == "Q");
   }
 
   SECTION("Modal priority: Escape closes photo modal first, then exits") {
@@ -586,14 +637,26 @@ TEST_CASE(
   CHECK(assets.mono.textureId() == 0);
 
   const float logicalWidth = assets.ui.measure("ENIGMA", 24.0F).x;
-  REQUIRE(reloadFontAtlases(uninitializedRenderer, assets, 2.0F));
-  CHECK(assets.title.baseSize() == 128);
-  CHECK(assets.ui.baseSize() == 96);
-  CHECK(assets.mono.baseSize() == 88);
-  CHECK(std::abs(assets.ui.measure("ENIGMA", 24.0F).x - logicalWidth) < 1.0F);
+  const float groupWidth = assets.mono.measure("MMMMM ", 15.0F).x;
+  const float lineAdvance = assets.mono.lineAdvance(15.0F);
+  const float baseline = assets.mono.baselineOffset(15.0F);
+  for (const float scale : {1.25F, 2.0F, 4.0F}) {
+    CAPTURE(scale);
+    REQUIRE(reloadFontAtlases(uninitializedRenderer, assets, scale));
+    CHECK(assets.title.baseSize() == static_cast<int>(64 * scale));
+    CHECK(assets.ui.baseSize() == static_cast<int>(48 * scale));
+    CHECK(assets.mono.baseSize() == static_cast<int>(44 * scale));
+    CHECK(std::abs(assets.ui.measure("ENIGMA", 24.0F).x - logicalWidth) < 0.01F);
+    CHECK(std::abs(assets.mono.measure("MMMMM ", 15.0F).x - groupWidth) < 0.01F);
+    CHECK(std::abs(assets.mono.lineAdvance(15.0F) - lineAdvance) < 0.01F);
+    CHECK(std::abs(assets.mono.baselineOffset(15.0F) - baseline) < 0.01F);
+    CHECK(assets.title.findGlyph('~'));
+    CHECK(assets.ui.findGlyph('~'));
+    CHECK(assets.mono.findGlyph('~'));
+  }
   CHECK_FALSE(reloadFontAtlases(uninitializedRenderer, assets, 1.5F,
                                 "invalid_non_existent_dir"));
-  CHECK(assets.ui.baseSize() == 96);
+  CHECK(assets.ui.baseSize() == 192);
 }
 
 TEST_CASE("Kriegsmarine Enigma M4 and Greek Rotors stationary operation",

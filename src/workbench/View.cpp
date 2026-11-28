@@ -100,32 +100,33 @@ void writeTape(const FontAtlas &mono, std::string_view message, Rectangle area,
                Color color, DrawList &drawList) {
   constexpr float size = 22;
   constexpr std::size_t groupSize = 5;
-  const float groupWidth = mono.measure("MMMMM ", size).x;
-  if (groupWidth <= 0.0F || area.width <= 0.0F) {
+  const float advance = mono.measure("M", size).x;
+  if (message.empty() || advance <= 0.0F || area.width <= 0.0F) {
     return;
   }
   const auto perLine = std::max(
-      std::size_t{1}, static_cast<std::size_t>(area.width / groupWidth));
+      std::size_t{1}, static_cast<std::size_t>((area.width + advance) / (6 * advance)));
+  const float lineSpacing = std::max(28.0F, mono.lineAdvance(size));
+  const auto rows = 1 + static_cast<std::size_t>(
+      std::max(0.0F, (area.height - size) / lineSpacing));
   const auto groupCount = (message.size() + groupSize - 1) / groupSize;
-  const bool truncated = groupCount > 2 * perLine;
-  const auto start =
-      truncated ? (groupCount - 2 * perLine + 1) * groupSize : 0;
-  const auto firstLine =
-      (perLine - static_cast<std::size_t>(truncated)) * groupSize;
-  const auto tail = message.substr(start);
-  std::string line = grouped(tail.substr(0, firstLine));
-  if (truncated) {
-    line.insert(0, "… ");
-  }
-  const bool twoLines = tail.size() > firstLine;
-  constexpr float lineSpacing = 28.0F;
-  const float firstCenter = center(area).y - (twoLines ? lineSpacing * 0.5F : 0);
+  const auto groupsVisible = std::min(groupCount, perLine * rows);
+  const bool truncated = groupCount > groupsVisible;
+  const auto lineCount = (groupsVisible + perLine - 1) / perLine;
+  const auto start = (groupCount - groupsVisible + static_cast<std::size_t>(truncated)) * groupSize;
+  auto tail = message.substr(std::min(start, message.size()));
+  const float firstCenter = center(area).y - static_cast<float>(lineCount - 1) * lineSpacing / 2;
   const float y = mono.centeredLineTop(firstCenter, size);
   drawList.setScissor(area);
-  drawList.addText(mono, line, {area.x, y}, size, color);
-  if (twoLines) {
-    drawList.addText(mono, grouped(tail.substr(firstLine)),
-                     {area.x, y + lineSpacing}, size, color);
+  for (std::size_t row = 0; row < lineCount; ++row) {
+    const bool ellipsis = truncated && row == 0;
+    const auto segment = tail.substr(0, (perLine - static_cast<std::size_t>(ellipsis)) * groupSize);
+    auto line = grouped(segment);
+    if (ellipsis) {
+      line.insert(0, "… ");
+    }
+    drawList.addText(mono, line, {area.x, y + static_cast<float>(row) * lineSpacing}, size, color);
+    tail.remove_prefix(segment.size());
   }
   drawList.resetScissor();
 }
@@ -189,7 +190,8 @@ void drawMessage(const Session &session, const Layout &layout,
   button(assets.ui, layout.copy, "Copy ciphertext", cursor, drawList,
          !session.output().empty(), Button::primary);
 
-  const Rectangle plain{bounds.x + 16, bounds.y + 48, bounds.width - 32, 55};
+  const float tapeHeight = (bounds.height - 70) * 0.5F;
+  const Rectangle plain{bounds.x + 16, bounds.y + 48, bounds.width - 32, tapeHeight};
   const Rectangle cipher{plain.x, bottom(plain) + 7, plain.width, plain.height};
   readout(assets, plain, "Plaintext", session.input(), false, drawList);
   readout(assets, cipher, "Ciphertext", session.output(), true, drawList);
@@ -198,7 +200,7 @@ void drawMessage(const Session &session, const Layout &layout,
 void drawKey(Rectangle bounds, char letter, const Assets &assets, bool pressed,
              bool over, DrawList &drawList) {
   Vector2 keyCenter = center(bounds);
-  const float radius = bounds.width * 0.44F;
+  const float radius = keyboardKeyRadius(bounds);
 
   if (pressed) {
     keyCenter.y += 3.0F;
@@ -302,7 +304,7 @@ void drawKeyboard(const Session &session, const Layout &layout,
     const Rectangle key = layout.keys[idx(i)];
     const char letter = indexToChar(i);
     const bool pressed = state.pressedKey == letter;
-    const bool over = checkCollisionPointRec(cursor, key);
+    const bool over = checkCollisionPointCircle(cursor, center(key), keyboardKeyRadius(key));
     drawKey(key, letter, assets, pressed, over, drawList);
   }
 }
@@ -738,37 +740,33 @@ bool reloadFontAtlases(VulkanRenderer &renderer, Assets &assets, float dpiScale,
   const std::string root =
       (assetDir.empty() ? resolveAssetDirectory() : assetDir) + "/";
 
-  FontAtlas nextTitle;
-  FontAtlas nextUi;
-  FontAtlas nextMono;
+  Assets next;
   const bool titleOk = loadFontWithFallback(
-      nextTitle, root, "InstrumentSerif-Regular.ttf",
+      next.title, root, "InstrumentSerif-Regular.ttf",
       scaledFontSize(64, dpiScale));
   const bool uiOk = loadFontWithFallback(
-      nextUi, root, "Montserrat-Medium.ttf",
+      next.ui, root, "Montserrat-Medium.ttf",
       scaledFontSize(48, dpiScale), controlGlyphs);
   const bool monoOk = loadFontWithFallback(
-      nextMono, root, "JetBrainsMono-Medium.ttf",
+      next.mono, root, "JetBrainsMono-Medium.ttf",
       scaledFontSize(44, dpiScale), controlGlyphs);
 
-  if (!titleOk && !uiOk && !monoOk) {
+  if (!titleOk || !uiOk || !monoOk) {
     return false;
   }
 
+  uploadAtlas(renderer, next.title);
+  uploadAtlas(renderer, next.ui);
+  uploadAtlas(renderer, next.mono);
+  if (renderer.isInitialized() &&
+      (next.title.textureId() == 0 || next.ui.textureId() == 0 || next.mono.textureId() == 0)) {
+    destroyFontTextures(renderer, next);
+    return false;
+  }
   destroyFontTextures(renderer, assets);
-
-  if (titleOk) {
-    uploadAtlas(renderer, nextTitle);
-    assets.title = std::move(nextTitle);
-  }
-  if (uiOk) {
-    uploadAtlas(renderer, nextUi);
-    assets.ui = std::move(nextUi);
-  }
-  if (monoOk) {
-    uploadAtlas(renderer, nextMono);
-    assets.mono = std::move(nextMono);
-  }
+  assets.title = std::move(next.title);
+  assets.ui = std::move(next.ui);
+  assets.mono = std::move(next.mono);
   assets.fontsLoaded = true;
   return true;
 }
@@ -822,7 +820,7 @@ void drawWorkbench(const Session &session, const Layout &layout,
   } else {
     drawList.addText(
         assets.ui,
-        "Ctrl+V  Paste    ·    Ctrl+C  Copy    ·    Backspace  Undo",
+        "Tab  Focus    ·    Ctrl+V  Paste    ·    Ctrl+C  Copy    ·    Backspace  Undo",
         {left, footerTop}, type::control, muted);
   }
 
@@ -833,6 +831,9 @@ void drawWorkbench(const Session &session, const Layout &layout,
   if (state.photoOpen) {
     drawPhotoViewer(layout, assets, cursor, drawList, screenWidth,
                     screenHeight);
+  }
+  if (const auto focused = workbenchFocus(session, layout, state)) {
+    drawList.addFocusOutline(*focused);
   }
 }
 

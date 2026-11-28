@@ -289,6 +289,29 @@ std::string formatLeads(const std::vector<enigma::PlugPair> &pairs) {
   return text;
 }
 
+bool containsLead(std::span<const enigma::PlugPair> pairs, enigma::PlugPair lead) {
+  const auto [first, second] = lead;
+  return std::ranges::find(pairs, lead) != pairs.end() ||
+         std::ranges::find(pairs, enigma::PlugPair{second, first}) != pairs.end();
+}
+
+std::array<std::string, 5> describeKey(const Candidate &candidate,
+                                      std::span<const enigma::PlugPair> supplied) {
+  const auto &settings = candidate.settings;
+  std::vector<enigma::PlugPair> fixed;
+  std::vector<enigma::PlugPair> inferred;
+  for (const auto &lead : settings.plugPairs) {
+    (containsLead(supplied, lead) ? fixed : inferred).push_back(lead);
+  }
+  return {formatProfile(settings),
+          "Start " + formatStarts(settings) + "  ·  Rings " + formatRings(settings) +
+              "  ·  Crib position " + std::to_string(candidate.cribOffset + 1),
+          "Supplied leads " + (fixed.empty() ? "none" : formatLeads(fixed)),
+          "Inferred leads " + (inferred.empty() ? "none" : formatLeads(inferred)),
+          "Assumed unplugged " + (candidate.unresolvedSockets.empty()
+                                      ? "none" : candidate.unresolvedSockets)};
+}
+
 std::string_view statusText(SearchStatus status) {
   switch (status) {
   case SearchStatus::Complete:

@@ -22,6 +22,11 @@ std::string formatRings(const enigma::MachineSettings &settings);
 std::string formatRings(std::span<const int> rings);
 std::string formatProfile(const enigma::MachineSettings &settings);
 std::string formatLeads(const std::vector<enigma::PlugPair> &pairs);
+bool containsLead(std::span<const enigma::PlugPair> pairs, enigma::PlugPair lead);
+
+/** Display lines for the selected key, with a copyable description of its leads. */
+std::array<std::string, 5> describeKey(const Candidate &candidate,
+                                      std::span<const enigma::PlugPair> supplied);
 std::string_view statusText(SearchStatus status);
 
 } // namespace bombe

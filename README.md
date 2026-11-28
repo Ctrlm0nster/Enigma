@@ -11,6 +11,8 @@ The project provides two tools:
 - **`Enigma`**: An interactive desktop workbench rendered via Vulkan 1.3 with real-time signal path tracing, a physical 26-bulb lampboard, catenary plugboard patch cables, procedurally synthesized mechanical acoustics, and an embedded Bombe decipher panel.
 - **`EnigmaBombe`**: A standalone command-line solver for direct message decipherment and multi-threaded crib searches across rotor permutations, ring settings, and plugboard leads.
 
+Try the [Bombe walkthrough](documentation/BombeWalkthrough.md) to solve the same puzzle in the Workbench and CLI and see how crib length and position change the results.
+
 ![Enigma Workbench](documentation/images/workbench.png)
 
 ---

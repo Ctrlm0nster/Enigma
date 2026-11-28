@@ -30,6 +30,8 @@ When you have intercepted an enciphered transmission and know (or wish to test) 
 
 Switch to the **Bombe search** tab. A *crib* is a suspected fragment of plaintext expected to appear somewhere within the ciphertext (for example, standard German weather report openings such as `WETTER` or formal closing headers).
 
+Follow the [Bombe walkthrough](BombeWalkthrough.md) to compare a short crib with a longer one, recover a key, and replay the result in the Workbench.
+
 Select **Try challenge** to generate a message with a hidden rotor order, starting windows, and reflector. The app fills in a crib, ring settings, and plugboard for the challenge. Each click generates a fresh key.
 
 ### 1. Configure the Search Parameters
@@ -86,10 +88,21 @@ Browse matches as the solver verifies them:
 - The details panel reports:
   - Recovered **rotor order**, **reflector**, and **starting windows**, along with the supplied rings.
   - **Crib position** (1-based offset).
-  - **Delineated leads**: Plugboard connections confirmed by the constraint loops.
-  - **Assumed unplugged sockets**: Sockets that did not participate in crib loops and are tentatively assumed unplugged.
+  - **Supplied leads** carried over from your search and **Inferred leads** found for this match.
+  - **Assumed unplugged** lists unresolved sockets that the preview treats as unplugged.
 - The ciphertext and plaintext tapes highlight the selected crib in amber.
-- Click **Load key** to export the recovered key directly into the active Workbench session.
+- **Copy key** copies the selected match's settings and crib position as text. Combine its supplied and inferred leads to reuse the preview key.
+- **Copy plaintext** copies the entire plaintext preview. **Load key** applies the selected key to the Workbench and replays its current message.
+
+### Editing and Scrolling Text
+
+Use **Tab** or **Shift+Tab** to move focus between fields and enabled controls. Press **Enter** or **Space** on a focused button to activate it. The arrow keys move between related buttons, such as rotor scopes, plugboard modes, and match navigation. In a text field they move the caret. **Enter** from a field runs the selected Decipher mode.
+
+Click where you want to edit. Use the arrow keys to move the caret and **Home** or **End** to jump to the start or end of the field. Drag or hold **Shift** while moving the caret to select text. **Ctrl+A** selects the whole field. **Backspace**, **Delete**, and **Ctrl+X** remove selected text from editable fields. Typing or pasting replaces the selection. Ciphertext and crib fields keep only letters and accept up to 240.
+
+Use the mouse wheel over any tape or press **Page Up** and **Page Down** while it has focus. The five-letter spaces are display guides. **Ctrl+C** copies the selection without those spaces, or copies the full plaintext preview when there is no selection. The plaintext preview supports navigation and selection for copying.
+
+**Esc** closes the share dialog and returns focus to **Preview share**. From Decipher it returns to the Workbench control that opened it.
 
 ## Create and Share a Challenge {#bombe_share}
 

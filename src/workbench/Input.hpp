@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -41,6 +42,8 @@ struct InterfaceState {
   bool photoOpen = false;
   bool presetsOpen = false;
   std::optional<char> pressedKey;
+  int focusedControl = -1;
+  int focusedModal = -1;
 };
 
 enum class EventType {
@@ -48,6 +51,8 @@ enum class EventType {
   Char,
   MouseButton,
   CursorPos,
+  Scroll,
+  Activate,
   WindowResize,
   WindowClose
 };
@@ -63,12 +68,27 @@ struct InputEvent {
   Vector2 cursor{};
   int width{0};
   int height{0};
+  double scrollY{0};
 };
 
 struct PlatformContext {
   std::function<bool(std::string_view)> setClipboard;
   std::function<std::string()> getClipboard;
 };
+
+struct KeyboardNavigation {
+  bool handled = false;
+  std::optional<Vector2> activation;
+};
+
+Vector2 arrowDirection(int key);
+KeyboardNavigation navigateWorkbench(const Session &session, const Layout &layout,
+                                      InterfaceState &state, const InputEvent &event);
+std::optional<Rectangle> workbenchFocus(const Session &session, const Layout &layout,
+                                       const InterfaceState &state);
+void rememberDecipherOpener(InterfaceState &state, const Layout &layout, Vector2 point);
+void clearDisabledWorkbenchFocus(const Session &session, const Layout &layout,
+                                 InterfaceState &state);
 
 /**
  * @brief Handles an ordered event and updates session/state/layout.

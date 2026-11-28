@@ -45,6 +45,7 @@ public:
                            Color color);
   void addBox(Rectangle bounds, Color fill, Color edge = border,
               float roundness = 0.07F);
+  void addFocusOutline(Rectangle bounds);
   void addLine(Vector2 start, Vector2 end, float thickness, Color color);
   void addCircle(Vector2 center, float radius, Color color, int segments = 32);
   void addBloomDisc(Vector2 center, float innerRadius, float outerRadius,

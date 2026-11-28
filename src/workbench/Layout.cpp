@@ -120,8 +120,8 @@ Layout makeLayout(int screenWidth, int screenHeight, std::size_t rotorCount) {
   const float consoleHeight = availableHeight - signalHeight - gap;
   const float sideWidth = std::clamp(contentWidth * 0.31F, 344.0F, 410.0F);
   const float mainWidth = contentWidth - gap - sideWidth;
-  constexpr float messageHeight = 180;
   const float extraHeight = std::clamp(height - minimumHeight, 0.0F, 200.0F);
+  const float messageHeight = 180 + std::min(56.0F, extraHeight * 0.5F);
   const float lampboardHeight = 130 + extraHeight * 0.35F;
   const float keyboardHeight = consoleHeight - messageHeight - lampboardHeight - 2 * gap;
   const float rotorRowHeight = 32 + extraHeight * 0.06F;

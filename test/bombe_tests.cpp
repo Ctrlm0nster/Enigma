@@ -1,4 +1,5 @@
 #include "Charactermap.hpp"
+#include "BombeWalkthrough.hpp"
 #include "bombe/Bombe.hpp"
 #include "bombe/DecipherInput.hpp"
 
@@ -38,6 +39,77 @@ TEST_CASE("Known settings decipher the documented Enigma vector", "[bombe]") {
   const auto ciphertext =
       enigma::makeMachine(settings).processString(std::string(message));
   CHECK(bombe::decipher(ciphertext, settings) == message);
+}
+
+TEST_CASE("The Bombe walkthrough reproduces the published key and match counts",
+          "[bombe]") {
+  using namespace bombe_walkthrough;
+  using namespace bombe;
+  const auto original = parseSettings(starts, rings, pairs);
+  CHECK(enigma::makeMachine(original).processString(std::string(plaintext)) == ciphertext);
+  CHECK(decipher(ciphertext, original) == plaintext);
+
+  auto request = parseSearch(std::string(ciphertext), std::string(shortCrib), rings,
+                             "1", PlugboardMode::Known, pairs);
+  SearchStatus status = SearchStatus::Complete;
+  std::size_t viable = 1;
+  std::size_t alignments = 1;
+  std::size_t checked = startCount;
+  std::size_t matches = 3;
+  SECTION("Pinned short crib") {}
+  SECTION("Pinned long crib") {
+    request.crib = longCrib;
+    matches = 1;
+  }
+  SECTION("Known lead") {
+    request.crib = longCrib;
+    request.plugboard = PlugboardMode::Partial;
+    request.knownLeads.resize(1);
+    matches = 1;
+  }
+  SECTION("Wider scope with one known lead") {
+    request.crib = longCrib;
+    request.plugboard = PlugboardMode::Partial;
+    request.knownLeads.resize(1);
+    request.rotors = RotorScope::FirstThree;
+    request.reflectors = ReflectorScope::Both;
+    checked = 210'912;
+    matches = 1;
+  }
+  SECTION("Automatic short crib alignment") {
+    request.cribOffset.reset();
+    viable = 46;
+    alignments = 53;
+    checked = 808'496;
+    matches = 51;
+  }
+  SECTION("Automatic alignment reaches the result limit") {
+    request.crib = "CH";
+    request.cribOffset.reset();
+    status = SearchStatus::ResultLimit;
+    viable = 48;
+    alignments = 54;
+    checked = 67'609;
+    matches = 100;
+  }
+
+  const auto result = search(request, {.work = expandedSearchWork});
+  CHECK(result.status == status);
+  CHECK(result.progress.viableAlignments == viable);
+  CHECK(result.progress.alignments == alignments);
+  CHECK(result.progress.settingsChecked == checked);
+  REQUIRE(result.candidates.size() == matches);
+  if (status == SearchStatus::Complete) {
+    const auto match = std::ranges::find_if(result.candidates, [&](const Candidate &candidate) {
+      return candidate.settings.starts == original.starts && candidate.cribOffset == 0;
+    });
+    REQUIRE(match != result.candidates.end());
+    CHECK(match->settings.rotorTypes == original.rotorTypes);
+    CHECK(match->settings.reflectorIndex == original.reflectorIndex);
+    CHECK(match->settings.rings == original.rings);
+    CHECK(match->settings.plugPairs == original.plugPairs);
+    CHECK(match->plaintext == plaintext);
+  }
 }
 
 TEST_CASE("Bombe search finds the pre-message start across a double step",
@@ -81,7 +153,7 @@ TEST_CASE("Bombe infers unknown leads and verifies the full tape", "[bombe]") {
   auto request = demonstrationSearch(bombe::PlugboardMode::Unknown);
   SECTION("Known leads") {
     request.plugboard = bombe::PlugboardMode::Partial;
-    request.knownLeads = {{charToIndex('A'), charToIndex('Z')}};
+    request.knownLeads = {{charToIndex('Z'), charToIndex('A')}};
   }
   const auto result = bombe::search(request);
   REQUIRE(result.status == bombe::SearchStatus::Complete);
@@ -92,6 +164,15 @@ TEST_CASE("Bombe infers unknown leads and verifies the full tape", "[bombe]") {
                candidate.plaintext == message;
       });
   REQUIRE(match != result.candidates.end());
+  const auto key = bombe::describeKey(*match, request.knownLeads);
+  CHECK(key[1] == "Start ADV  ·  Rings 03 02 05  ·  Crib position 2");
+  if (request.plugboard == bombe::PlugboardMode::Partial) {
+    CHECK(key[2] == "Supplied leads AZ");
+    CHECK(key[3] == "Inferred leads BY CR");
+  } else {
+    CHECK(key[2] == "Supplied leads none");
+    CHECK(key[3] == "Inferred leads AZ BY CR");
+  }
   for (const auto &candidate : result.candidates) {
     CHECK(candidate.plaintext.substr(candidate.cribOffset,
                                      request.crib.size()) == request.crib);

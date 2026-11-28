@@ -37,10 +37,21 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
     return false;
   }
   baseSize_ = basePixelSize;
-  ascent_ = static_cast<float>(face->size->metrics.ascender) / 64.0F;
-  descent_ = static_cast<float>(face->size->metrics.descender) / 64.0F;
-  lineHeight_ = static_cast<float>(face->size->metrics.height) / 64.0F;
+  const bool scalable = FT_IS_SCALABLE(face) && face->units_per_EM > 0;
+  const float designScale = scalable
+      ? static_cast<float>(basePixelSize) / static_cast<float>(face->units_per_EM)
+      : 0.0F;
+  // Rasterize hinted bitmaps, but keep logical spacing independent of DPI.
+  ascent_ = scalable ? static_cast<float>(face->ascender) * designScale
+                     : static_cast<float>(face->size->metrics.ascender) / 64.0F;
+  descent_ = scalable ? static_cast<float>(face->descender) * designScale
+                      : static_cast<float>(face->size->metrics.descender) / 64.0F;
+  lineHeight_ = scalable ? static_cast<float>(face->height) * designScale
+                         : static_cast<float>(face->size->metrics.height) / 64.0F;
   capHeight_ = 0.0F;
+  if (scalable && FT_Load_Char(face, 'H', FT_LOAD_NO_SCALE) == 0) {
+    capHeight_ = static_cast<float>(face->glyph->metrics.height) * designScale;
+  }
 
   std::vector<uint32_t> codepoints;
   codepoints.reserve(95 + extraCodepoints.size());
@@ -51,8 +62,8 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
     codepoints.push_back(cp);
   }
 
-  atlasWidth_ = 1024;
-  atlasHeight_ = 1024;
+  atlasWidth_ = basePixelSize > 128 ? 2048 : 1024;
+  atlasHeight_ = atlasWidth_;
   const auto atlasPixels = static_cast<std::size_t>(atlasWidth_) *
                            static_cast<std::size_t>(atlasHeight_);
   bitmap_.assign(atlasPixels, 0);
@@ -63,9 +74,11 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
   int currentX = gutter;
   int currentY = gutter;
   int rowHeight = 0;
+  bool fits = true;
 
   for (uint32_t cp : codepoints) {
-    if (FT_Load_Char(face, cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)) {
+    if (FT_Load_Char(face, cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT |
+                              FT_LOAD_LINEAR_DESIGN)) {
       continue;
     }
 
@@ -76,13 +89,15 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
 
     GlyphMetrics gm{};
     gm.codepoint = cp;
-    gm.advanceX = static_cast<float>(glyph->advance.x) / 64.0F;
+    gm.advanceX = scalable ? static_cast<float>(glyph->linearHoriAdvance) * designScale
+                           : static_cast<float>(glyph->advance.x) / 64.0F;
     gm.bearingX = static_cast<float>(glyph->bitmap_left);
     gm.bearingY = static_cast<float>(glyph->bitmap_top);
     gm.width = static_cast<float>(w);
     gm.height = static_cast<float>(h);
 
-    if (cp == 'H' || (capHeight_ == 0.0F && (cp == 'M' || cp == 'A' || cp == 'X'))) {
+    if ((!scalable && cp == 'H') ||
+        (capHeight_ == 0.0F && (cp == 'H' || cp == 'M' || cp == 'A' || cp == 'X'))) {
       capHeight_ = gm.height > 0.0F ? gm.height
                                     : (static_cast<float>(glyph->metrics.height) / 64.0F);
     }
@@ -93,8 +108,9 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
         currentY += rowHeight + gutter;
         rowHeight = 0;
       }
-      if (currentY + h + gutter > atlasHeight_) {
+      if (w + 2 * gutter > atlasWidth_ || currentY + h + gutter > atlasHeight_) {
         std::fputs("FontAtlas texture atlas full\n", stderr);
+        fits = false;
         break;
       }
 
@@ -124,7 +140,12 @@ bool FontAtlas::load(const std::string &path, int basePixelSize,
 
   FT_Done_Face(face);
   FT_Done_FreeType(ft);
-  return true;
+  if (!fits) {
+    baseSize_ = 0;
+    glyphs_.clear();
+    bitmap_.clear();
+  }
+  return fits;
 }
 
 const GlyphMetrics *FontAtlas::findGlyph(uint32_t codepoint) const {

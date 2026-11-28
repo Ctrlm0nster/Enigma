@@ -181,6 +181,17 @@ void DrawList::addBox(Rectangle bounds, Color fill, Color edge,
   addRectangleRounded(insetBy(bounds, 1), roundness, 8, fill);
 }
 
+void DrawList::addFocusOutline(Rectangle bounds) {
+  constexpr Color focusColor{155, 211, 255, 255};
+  constexpr float stroke = 1.5F;
+  const auto box = insetBy(bounds, -2.0F);
+  addRectangle({box.x, box.y, box.width, stroke}, focusColor);
+  addRectangle({box.x, bottom(box) - stroke, box.width, stroke}, focusColor);
+  addRectangle({box.x, box.y + stroke, stroke, box.height - 2 * stroke}, focusColor);
+  addRectangle({right(box) - stroke, box.y + stroke, stroke, box.height - 2 * stroke},
+               focusColor);
+}
+
 void DrawList::addLine(Vector2 start, Vector2 end, float thickness,
                        Color color) {
   const float dx = end.x - start.x;
