@@ -379,6 +379,7 @@ bool VulkanRenderer::createInstance(bool enableValidation) {
     if (validationFound) {
       layers.push_back("VK_LAYER_KHRONOS_validation");
       addExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+      std::clog << "[Vulkan] Enabled VK_LAYER_KHRONOS_validation\n";
     }
   }
 

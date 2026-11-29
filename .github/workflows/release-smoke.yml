@@ -1,0 +1,97 @@
+name: Release smoke checks
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core-only package and CLI replay
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and test the core-only configuration
+        run: |
+          cmake -S . -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DENIGMA_BUILD_WORKBENCH=OFF
+          cmake --build build/core
+          ctest --test-dir build/core --output-on-failure
+
+      - name: Verify and run the extracted CLI
+        shell: bash
+        run: |
+          cpack --config build/core/CPackConfig.cmake -B build/core-packages -C Release
+          cd build/core-packages
+          archives=(EnigmaBombe-*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          archive=${archives[0]}
+          sha256sum -c "$archive.sha256"
+          stage=$(mktemp -d)
+          tar -xzf "$archive" -C "$stage"
+          cli="$stage/${archive%.tar.gz}/bin/EnigmaBombe"
+          mkdir "$stage/working-directory"
+          cd "$stage/working-directory"
+          ciphertext=JLZLLJBGVRJBBXPSIEBTALQGZELZKJZKLCHBBOSWQCCEQLHYVJSPCPH
+          expected=CHECKTHEGAUGESBEFORETHEMORNINGSHIFTANDRECORDTHEREADINGS
+          found=$("$cli" search --ciphertext "$ciphertext" --crib "$expected" \
+            --offset 1 --rings 03,02,05 --known-leads AZ)
+          grep -Fx 'Start MCK | Rings 03 02 05 | Crib position 1' <<< "$found"
+          grep -Fx "$expected" <<< "$found"
+          actual=$("$cli" decipher --ciphertext "$ciphertext" --start MCK \
+            --rings 03,02,05 --plugs AZ,BY,CR)
+          test "$actual" = "$expected"
+
+  workbench:
+    name: Workbench package and Vulkan frame
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Workbench dependencies and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libvulkan-dev libglfw3-dev libfreetype-dev \
+            libjpeg-dev libasound2-dev glslc spirv-tools xvfb xauth \
+            mesa-vulkan-drivers vulkan-validationlayers
+
+      - name: Build Workbench, validate shaders, and run Release tests
+        run: |
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DENIGMA_REQUIRE_SHADER_VALIDATION=ON
+          cmake --build build/release --target Enigma EnigmaBombe EnigmaTests
+          ctest --test-dir build/release --output-on-failure
+
+      - name: Verify and render the relocated archive
+        shell: bash
+        run: |
+          cpack --config build/release/CPackConfig.cmake -B build/desktop-packages -C Release
+          cd build/desktop-packages
+          archives=(Enigma-*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          archive=${archives[0]}
+          sha256sum -c "$archive.sha256"
+          stage=$(mktemp -d)
+          tar -xzf "$archive" -C "$stage"
+          prefix="$stage/relocated Enigma"
+          mv "$stage/${archive%.tar.gz}" "$prefix"
+          mkdir "$stage/working-directory"
+          cd "$stage/working-directory"
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${drivers[0]}"
+          export VK_DRIVER_FILES="${drivers[0]}"
+          timeout 40s xvfb-run -a -s '-screen 0 1320x840x24' \
+            "$prefix/bin/Enigma" --smoke-test 2>&1 | tee "$stage/workbench.log"
+          grep -F 'Enabled VK_LAYER_KHRONOS_validation' "$stage/workbench.log"
+          grep -F "Workbench fonts and museum photograph loaded from $prefix/share/enigma/assets" "$stage/workbench.log"
+          for shader in solid.vert solid.frag sampled.vert sampled.frag; do
+            grep -F "Loaded compiled SPIR-V: $prefix/share/enigma/shaders/$shader.spv" "$stage/workbench.log"
+          done
+          if grep -E 'VUID-|Validation Error' "$stage/workbench.log"; then
+            exit 1
+          fi

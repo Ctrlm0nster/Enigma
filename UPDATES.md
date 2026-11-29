@@ -1,31 +1,29 @@
 # Enigma Workbench updates
 
-## Planned for the next release
+## Enigma Workbench 1.0.0
 
-The next release will focus on the path from encrypting a message to sharing a puzzle, finding the key in Bombe, and trying the recovered settings in the Workbench.
+Create a shareable challenge from the Workbench, run or step a Bombe search, and
+load a recovered key to replay the tape. The release includes desktop and
+CLI-only archives for Arch Linux x86-64 with SHA-256 checksums. [Downloads and release notes](https://github.com/Ctrlm0nster/Enigma/releases/tag/v1.0.0)
 
 ### Bombe and Decipher
 
-- Clarify when **Known leads** can infer additional pairs and when **Known board** fixes the entire plugboard.
-- Show the settings covered by a search and offer concrete ways to narrow it when it returns too many matches or when a search limit interrupts it.
-- Create shareable challenges from the Workbench with ciphertext and selected hints. Keep the answer and machine key out of the shared challenge.
-- Make recovered keys easier to compare and copy independently of the plaintext.
-- Add a visible caret and selection to Decipher inputs, scrollable tapes, and clearer crib highlighting.
-- Publish a worked example that shows how crib length, position, rotor scope, and plugboard mode affect the results.
+- **Known leads** can infer additional pairs. **Known board** fixes the entire plugboard.
+- The results panel shows the searched settings, progress, and final outcome alongside clipboard and key-loading confirmations.
+- A shared challenge carries the ciphertext, crib, and selected hints. You can copy a recovered key separately from the plaintext.
+- Decipher supports a visible caret and selection, scrollable tapes, and crib highlighting.
+- The walkthrough compares crib length, position, rotor scope, and plugboard mode on the same ciphertext. [Solve the sample puzzle](documentation/BombeWalkthrough.md)
 
 ### Desktop Workbench
 
-- Improve the layout at the minimum window size, on ultrawide screens, and with display scaling.
-- Add visible keyboard focus and keyboard operation for machine controls, presets, and dialogs.
-- Make rotor and reflector models directly selectable and explain what **Live**, **Start**, and **Ring** control.
-- Restore the last session on restart, with a way to clear the saved session.
-- Use consistent control states and clearer feedback after copying text, loading a preset, or applying a recovered key.
+- The layout adapts to the minimum window size, ultrawide screens, and display scaling.
+- Keyboard focus reaches machine controls, presets, and dialogs. The rotor and reflector pickers show the active model.
+- The Workbench restores the last session on launch. **Reset session** clears the save.
 
-### Downloads and verification
+### Verification
 
-- Publish a tagged release with the desktop app, CLI, bundled assets, and checksums for the supported download targets.
-- Check a core-only build, a Vulkan frame, and a full Workbench-to-Bombe round trip before publishing.
-- Put installation and a short demo near the top of the README and link to the detailed guides.
+Release smoke checks run the extracted CLI against the walkthrough and render the relocated Workbench archive with Vulkan validation. The Workbench round-trip test checks that a recovered key replays the expected plaintext.
+
+## Planned next
+
 - Record existing clang-tidy diagnostics so CI can flag newly introduced correctness warnings.
-
-Bombe guidance and the challenge workflow come first. Release packages will follow once the app and its bundled assets pass the clean-install checks.

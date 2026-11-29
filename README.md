@@ -11,7 +11,24 @@ The project provides two tools:
 - **`Enigma`**: An interactive desktop workbench rendered via Vulkan 1.3 with real-time signal path tracing, a physical 26-bulb lampboard, catenary plugboard patch cables, procedurally synthesized mechanical acoustics, and an embedded Bombe decipher panel.
 - **`EnigmaBombe`**: A standalone command-line solver for direct message decipherment and multi-threaded crib searches across rotor permutations, ring settings, and plugboard leads.
 
-Try the [Bombe walkthrough](documentation/BombeWalkthrough.md) to solve the same puzzle in the Workbench and CLI and see how crib length and position change the results.
+## Quick start
+
+Download the desktop or CLI-only archive and its matching SHA-256 file. The
+binary downloads were built and tested on Arch Linux x86-64. [Enigma 1.0.0 downloads and release notes](https://github.com/Ctrlm0nster/Enigma/releases/tag/v1.0.0)
+
+```sh
+archive=Enigma-1.0.0-linux-x86_64.tar.gz
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive"
+./Enigma-1.0.0-linux-x86_64/bin/Enigma
+```
+
+In the Workbench, type a message to see the rotors step and the output lamp
+light. For your first puzzle, open **Decipher** → **Bombe search** and follow the
+sample from ciphertext to crib, recovered key, and plaintext. [Bombe walkthrough](documentation/BombeWalkthrough.md)
+
+The desktop app needs the system graphics and runtime libraries listed in the
+packaging instructions. [Runtime dependencies and source builds](#install-and-package-a-release-build)
 
 ![Enigma Workbench](documentation/images/workbench.png)
 
