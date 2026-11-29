@@ -44,14 +44,14 @@ Selecting any preset immediately loads the rotor complement, starting positions,
 
 ## Knurled Cylindrical Rotors and Settings {#change_rotor_count}
 
-The rotor bank sits between the message tape and the lampboard:
-- **Rotor Count**: Use **+** beside **Rotor settings** to add Rotor IV and Rotor V. Use **−** to remove the rightmost rotor.
-- **Inspection Windows**: Each rotor displays its live window letter inside an antique inspection window framed by knurled thumbwheel serration grooves.
-- **Rotor Settings Fields**:
-  - **Live**: Read-only display of the current window letter after the latest keystroke.
-  - **Start**: The initial window letter (from `'A'` to `'Z'`) from which encryption begins.
-  - **Ring**: The internal wiring offset (*Ringstellung*), displayed from **01** to **26**.
-- **Replay Guarantee**: Changing any start position, ring setting, or the rotor count immediately recalculates and replays the entire tape from the beginning.
+The rotor panel sits to the right of the message tape. Select a **Model** button to choose from rotors I–VIII, Beta, and Gamma. Select the reflector button above the rotor rows to choose A, B, C, Thin B, or Thin C. The picker marks the current model with an amber checkmark.
+
+- **Live** shows the current window letter after the machine has processed the tape.
+- **Start** sets the window letter before the first keypress when you replay the tape.
+- **Ring** sets the internal wiring offset (*Ringstellung*) from **01** to **26**.
+- Use **+** and **−** beside the reflector to keep between three and five rotors. **−** removes the rightmost rotor.
+
+Selecting a model preserves your start positions and rings. The machine replays the current message and refreshes the lampboard and signal path with the new settings.
 
 ## Catenary Draped Plugboard (Steckerbrett) {#connect_plugboard}
 
@@ -73,13 +73,19 @@ The plugboard sits below the rotor settings:
   - **Paste** (`Ctrl+V`): Inserts text from the system clipboard, normalizing letters and skipping invalid characters.
   - **Copy ciphertext** (`Ctrl+C`): Copies the entire ciphertext output as an unbroken string to the clipboard.
 - **Clear Tape**: Click **Clear** to wipe the tape and return the rotors to their configured starting positions.
-- **Reset Machine**: Click **Reset machine** to restore the default 3-rotor Wehrmacht configuration (Rotors I–III at `A`, rings at `01`, and default leads `A–Z` and `B–Y`).
+- **Reset session** clears the tape, restores the default machine, and removes the saved session.
+
+## Restore the Last Session {#restore_last_session}
+
+When you quit, Enigma saves changes to the Workbench plaintext, machine settings, window size, and sound preference. On the next launch it replays the message with the saved settings and fits the window to the current display. An incomplete or unsupported save opens with defaults and a notice in the Workbench footer.
+
+The local file is `Enigma/session.txt` under `$XDG_CONFIG_HOME` or `~/.config` on Linux and under `%LOCALAPPDATA%` on Windows. **Reset session** removes the record so the next launch starts with defaults. Workbench changes after a reset start a new saved session.
 
 ## Keyboard Navigation {#workbench_keyboard_navigation}
 
 Press **Tab** or **Shift+Tab** to move the blue focus outline through the Workbench. **Enter** or **Space** activates the focused control. The rotor panel, plugboard sockets, and on-screen keyboard each share a Tab stop. Use the arrow keys to move within one of those groups. Press **Enter** on two sockets to connect a plugboard lead, or press it on a wired socket to remove its lead.
 
-In **Presets**, use **Up** and **Down** to choose a preset and **Enter** to load it. **Tab** stays inside an open menu or dialog. **Esc** closes it and returns focus to its opener. Typing A–Z in the Workbench enters letters on the message tape.
+In **Presets**, use **Up** and **Down** to choose a preset and **Enter** to load it. A rotor or reflector picker opens with focus on the current choice. Use the arrow keys to move and **Enter** or **Space** to select the focused model. **Tab** stays inside an open menu or dialog. **Esc** closes it and returns focus to its opener. Typing A–Z in the Workbench enters letters on the message tape.
 
 ## Signal Path Inspection {#inspect_signal_path}
 

@@ -30,6 +30,8 @@ struct MachineSettings {
   std::vector<PlugPair> plugPairs;
   int reflectorIndex = 1; ///< 0=A, 1=B, 2=C, 3=Thin B, 4=Thin C
   std::array<int, maximumRotorCount> rotorTypes{0, 1, 2, 3, 4}; ///< Index into rotorNames
+
+  bool operator==(const MachineSettings &) const = default;
 };
 
 struct HistoricalPreset {

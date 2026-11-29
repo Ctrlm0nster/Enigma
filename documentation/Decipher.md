@@ -80,6 +80,8 @@ selecting a match shows its key on the drums.
 
 The results panel shows the submitted rotor scope, reflector, rings, crib position, and plugboard hints. It counts viable crib positions, settings checked, and verified matches. When the solver tests additional plugboard combinations, their count appears as **plug tests**. The progress bar tracks setting checks across the selected rotor and reflector combinations.
 
+Clipboard and key-loading confirmations appear in the footer. Search progress and the final outcome stay visible above the match details.
+
 **No viable positions** means every tested alignment put a crib letter against the same ciphertext letter. Check the crib and any pinned position. If all settings were checked with **No matches**, check the rings, rotor scope, reflector, and plugboard assumptions. At the **result limit**, try a longer crib or pin its position. At the **work limit**, narrow the rotor scope or pin the crib. Matches already found remain available if the search hits a limit or you cancel it.
 
 ### Inspecting Candidate Matches

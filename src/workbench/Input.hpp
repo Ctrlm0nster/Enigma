@@ -10,6 +10,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -17,6 +18,7 @@ namespace workbench {
 
 class Session;
 struct Layout;
+struct ModelMenuLayout;
 class AudioEngine;
 
 /**
@@ -26,11 +28,20 @@ class AudioEngine;
 struct Status {
   std::string message;
   std::chrono::steady_clock::time_point expiresAt{};
+  StatusTone tone = StatusTone::Info;
 
-  void show(std::string_view value);
+  void show(std::string_view value, StatusTone nextTone = StatusTone::Info);
   std::string_view current() const;
   bool isExpired() const;
   double secondsRemaining() const;
+};
+
+struct ModelPicker {
+  std::optional<std::size_t> rotor; ///< Empty when choosing a reflector.
+
+  std::span<const char *const> choices() const;
+  ModelMenuLayout menu(const Layout &layout) const;
+  int current(const Session &session) const;
 };
 
 /**
@@ -41,9 +52,14 @@ struct InterfaceState {
   Status status;
   bool photoOpen = false;
   bool presetsOpen = false;
+  std::optional<ModelPicker> modelPicker;
   std::optional<char> pressedKey;
+  std::optional<Vector2> pointerPress;
   int focusedControl = -1;
   int focusedModal = -1;
+  bool clearSavedSessionRequested = false;
+
+  bool hasOverlay() const { return photoOpen || presetsOpen || modelPicker.has_value(); }
 };
 
 enum class EventType {

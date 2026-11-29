@@ -326,6 +326,12 @@ TEST_CASE("Responsive layout preserves minimum bounds and rotor counts",
         CHECK(bottom(layout.lampboard) < layout.keyboard.y);
         CHECK(bottom(layout.rotors) < layout.plugboard.y);
         CHECK(contains(layout.rotors, layout.rotorRows[count - 1].bounds));
+        const auto menu = layout.modelMenu(layout.rotorRows[count - 1].modelButton,
+                                           enigma::rotorNames.size());
+        CHECK(contains(layout.content, menu.bounds));
+        for (std::size_t i = 0; i < enigma::rotorNames.size(); ++i) {
+          CHECK(contains(menu.bounds, menu.option(i)));
+        }
         for (const auto key : layout.keys) {
           CHECK(contains(layout.keyboard, key));
         }
@@ -396,6 +402,7 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     CHECK(handleEvent(session, layout, state, ctrlC, platform, shouldClose));
     CHECK(clipboardStorage == out);
     CHECK(state.status.current() == "Ciphertext copied");
+    CHECK(state.status.tone == StatusTone::Success);
 
     // Clear button via click
     InputEvent clickClear{};
@@ -415,6 +422,11 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     ctrlV.action = 1;
     CHECK(handleEvent(session, layout, state, ctrlV, platform, shouldClose));
     CHECK(session.input() == out);
+    CHECK(state.status.current() == "Pasted 2 letters");
+    platform.setClipboard = [](std::string_view) { return false; };
+    CHECK(handleEvent(session, layout, state, ctrlC, platform, shouldClose));
+    CHECK(state.status.current() == "Could not copy ciphertext");
+    CHECK(state.status.tone == StatusTone::Error);
   }
 
   SECTION("A resized round key responds on its face") {

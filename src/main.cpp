@@ -5,6 +5,7 @@
 #include "workbench/InputDispatch.hpp"
 #include "workbench/Layout.hpp"
 #include "workbench/Session.hpp"
+#include "workbench/SessionStorage.hpp"
 #include "workbench/View.hpp"
 #include "workbench/VulkanRenderer.hpp"
 
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace workbench {
@@ -29,6 +31,29 @@ struct EventQueue {
   bool dpiChanged{false};
   bool ctrlDown{false};
 };
+
+namespace {
+
+SessionWindowSize startupWindowSize(SessionWindowSize requested) {
+  SessionWindowSize workArea{0, 0};
+  if (auto *monitor = glfwGetPrimaryMonitor()) {
+    glfwGetMonitorWorkarea(monitor, nullptr, nullptr, &workArea.width, &workArea.height);
+  }
+  return fitSessionWindow(requested, workArea);
+}
+
+std::string_view sessionNotice(SessionLoadStatus status) {
+  switch (status) {
+  case SessionLoadStatus::Missing: return {};
+  case SessionLoadStatus::Restored: return "Last session restored";
+  case SessionLoadStatus::Corrupt: return "Saved session is damaged. Started with defaults.";
+  case SessionLoadStatus::Unsupported: return "Saved session version is unsupported. Started with defaults.";
+  case SessionLoadStatus::Unavailable: return "Could not read the saved session. Started with defaults.";
+  }
+  return {};
+}
+
+} // namespace
 
 } // namespace workbench
 
@@ -61,8 +86,12 @@ int main(int argc, char **argv) {
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-  GLFWwindow *window =
-      glfwCreateWindow(defaultWidth, defaultHeight, "Enigma Workbench", nullptr, nullptr);
+  const auto sessionPath = smokeTest ? std::filesystem::path{} : savedSessionPath();
+  const auto saved = smokeTest ? SessionLoad{SessionLoadStatus::Missing, {}} : loadSavedSession(sessionPath);
+  const auto windowSize = startupWindowSize(
+      saved.snapshot ? saved.snapshot->window : SessionWindowSize{defaultWidth, defaultHeight});
+  GLFWwindow *window = glfwCreateWindow(windowSize.width, windowSize.height,
+                                        "Enigma Workbench", nullptr, nullptr);
   if (!window) {
     std::fputs("Enigma Workbench could not open a graphics window.\n", stderr);
     glfwTerminate();
@@ -201,14 +230,27 @@ int main(int argc, char **argv) {
     return EXIT_FAILURE;
   }
   Session session;
+  if (saved.snapshot) {
+    session.restore(saved.snapshot->key, saved.snapshot->plaintext);
+  }
   bombe::DecipherPanel decipher;
   InterfaceState state;
+  if (const auto notice = sessionNotice(saved.status); !notice.empty()) {
+    state.status.show(notice, saved.status == SessionLoadStatus::Restored
+                                  ? StatusTone::Success : StatusTone::Error);
+  }
   AudioEngine audio;
   audio.init();
+  audio.setMuted(saved.snapshot && saved.snapshot->muted);
   DrawList drawList;
   bool shouldClose = false;
 
   Layout layout = makeLayout(windowWidth, windowHeight, session.rotorCount());
+  const auto captureSession = [&] {
+    return SessionSnapshot{session.settings(), session.input(),
+                           {layout.screenWidth, layout.screenHeight}, audio.isMuted()};
+  };
+  auto baseline = captureSession();
 
   PlatformContext platform{
       .setClipboard =
@@ -244,6 +286,13 @@ int main(int argc, char **argv) {
     for (const auto &event : currentEvents) {
       needRedraw |= dispatchInput(event, platform, session, layout, state, decipher,
                                   assets.mono, shouldClose, &audio);
+      if (std::exchange(state.clearSavedSessionRequested, false) && !smokeTest) {
+        const bool cleared = clearSavedSession(sessionPath);
+        state.status.show(cleared ? "Session reset. Saved session cleared."
+                                  : "Machine reset. Could not clear the saved session.",
+                          cleared ? StatusTone::Success : StatusTone::Error);
+        baseline = captureSession();
+      }
     }
 
     if (shouldClose) {
@@ -267,9 +316,9 @@ int main(int argc, char **argv) {
                         drawList, layout.screenWidth, layout.screenHeight, &audio);
         }
         if (!state.photoOpen) {
-          const auto cursor = state.presetsOpen ? Vector2{-1, -1} : queue.lastCursorPos;
+          const auto cursor = state.hasOverlay() ? Vector2{-1, -1} : queue.lastCursorPos;
           decipher.draw(drawList, assets, cursor, layout.screenWidth,
-                        layout.screenHeight);
+                        layout.screenHeight, state.pointerPress);
         }
         renderer.renderDrawList(drawList, layout.screenWidth, layout.screenHeight);
         if (!renderer.endFrame()) {
@@ -316,6 +365,17 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (!smokeTest && exitCode == EXIT_SUCCESS) {
+    auto snapshot = captureSession();
+    SessionWindowSize finalSize{0, 0};
+    glfwGetWindowSize(window, &finalSize.width, &finalSize.height);
+    if (finalSize.width > 0 && finalSize.height > 0) {
+      snapshot.window = finalSize;
+    }
+    if (snapshot != baseline && !writeSavedSession(sessionPath, snapshot)) {
+      std::fputs("Could not save the Workbench session.\n", stderr);
+    }
+  }
   audio.shutdown();
   unloadAssets(renderer, assets);
   renderer.shutdown();

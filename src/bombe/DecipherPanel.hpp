@@ -24,6 +24,9 @@ public:
   bool isOpen() const { return open_; }
   bool isRunning() const { return running_; }
   bool isPaused() const { return pausedAtCheckpoint_; }
+  bool isSharing() const { return !sharePreview_.empty(); }
+  std::string_view searchStatus() const { return searchStatus_; }
+  std::string_view actionStatus() const { return actionStatus_; }
   bool update();
 
   // An empty result lets the Workbench handle the event. A value reports
@@ -34,7 +37,8 @@ public:
                              const workbench::FontAtlas &mono, int width,
                              int height);
   void draw(workbench::DrawList &draw, const workbench::Assets &assets,
-            workbench::Vector2 cursor, int width, int height) const;
+            workbench::Vector2 cursor, int width, int height,
+            std::optional<workbench::Vector2> pointerPress = {}) const;
 
 private:
   enum Field {
@@ -69,12 +73,13 @@ private:
   void loadSearch(SearchRequest request);
   SearchRequest searchInputs() const;
   void previewChallenge();
+  void showStatus(std::string_view text, workbench::StatusTone tone = workbench::StatusTone::Info);
   void clearPreview(bool both = false);
   void clearForEdit();
   void focus(Field field);
   void setText(Field field, std::string text);
   void replaceSelection(std::string_view text);
-  void edit(std::string_view text);
+  std::size_t edit(std::string_view text);
   void run(bool step = false);
   void togglePause();
   void stepSearch();
@@ -102,8 +107,9 @@ private:
       enigma::MachineSettings{}.rotorTypes;
   int knownReflector_ = enigma::MachineSettings{}.reflectorIndex;
   std::string knownPlaintext_;
-  std::string status_;
-  std::string searchOutcome_;
+  std::string actionStatus_;
+  workbench::StatusTone actionTone_ = workbench::StatusTone::Info;
+  std::string searchStatus_;
   std::array<std::string, 2> submittedSetup_;
   std::vector<enigma::PlugPair> submittedLeads_;
   struct ChallengeSource {
@@ -113,6 +119,7 @@ private:
   std::optional<ChallengeSource> challengeSource_;
   std::string sharePreview_;
   std::string shareStatus_;
+  workbench::StatusTone shareTone_ = workbench::StatusTone::Info;
   SearchProgress progress_;
   std::vector<Candidate> candidates_;
   std::size_t selected_ = 0;
