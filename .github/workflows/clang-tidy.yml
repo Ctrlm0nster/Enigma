@@ -1,0 +1,30 @@
+name: clang-tidy baseline
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clang-tidy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Workbench headers and Python tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config pipx libvulkan-dev libglfw3-dev \
+            libfreetype-dev libjpeg-dev libasound2-dev glslc
+
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+        with:
+          version: "2026.11.14"
+
+      - name: Check for new clang-tidy warnings
+        run: mise run tidy
