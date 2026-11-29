@@ -107,13 +107,14 @@ VulkanRenderer::VulkanRenderer() = default;
 
 VulkanRenderer::~VulkanRenderer() { shutdown(); }
 
-bool VulkanRenderer::init(GLFWwindow *window, bool enableValidation) {
+bool VulkanRenderer::init(GLFWwindow *window, bool enableValidation,
+                          PresentFences presentFences) {
   window_ = window;
   if (!window_) {
     return false;
   }
 
-  if (!createInstance(enableValidation)) {
+  if (!createInstance(enableValidation, presentFences)) {
     return false;
   }
 
@@ -297,12 +298,14 @@ void VulkanRenderer::shutdown() {
   frameIndex_ = 0;
   nextGeneration_ = 1;
   retireBefore_ = 0;
+  presentedFrames_ = 0;
   presentFenceExtension_ = nullptr;
   surfaceMaintenanceKHR_ = false;
   surfaceMaintenanceEXT_ = false;
 }
 
-bool VulkanRenderer::createInstance(bool enableValidation) {
+bool VulkanRenderer::createInstance(bool enableValidation,
+                                    PresentFences presentFences) {
   uint32_t loaderVersion = VK_API_VERSION_1_0;
   auto pfnEnumerateInstanceVersion =
       reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
@@ -335,7 +338,8 @@ bool VulkanRenderer::createInstance(bool enableValidation) {
   };
 
   uint32_t extensionCount = 0;
-  if (vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
+  if (presentFences == PresentFences::Auto &&
+      vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
                                              nullptr) == VK_SUCCESS) {
     std::vector<VkExtensionProperties> available(extensionCount);
     if (vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
@@ -1909,6 +1913,9 @@ bool VulkanRenderer::endFrame() {
 
   VkResult presentRes = vkQueuePresentKHR(presentQueue_, &presentInfo);
   const bool presented = presentRes == VK_SUCCESS || presentRes == VK_SUBOPTIMAL_KHR;
+  if (presented) {
+    ++presentedFrames_;
+  }
   if (presented || presentRes == VK_ERROR_OUT_OF_DATE_KHR ||
       presentRes == VK_ERROR_SURFACE_LOST_KHR) {
     swapchain_.presentQueued = true;

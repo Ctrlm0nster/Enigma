@@ -49,13 +49,16 @@ struct FrameSlot {
 
 class VulkanRenderer {
 public:
+  enum class PresentFences : uint8_t { Auto, Disabled };
+
   VulkanRenderer();
   ~VulkanRenderer();
 
   VulkanRenderer(const VulkanRenderer &) = delete;
   VulkanRenderer &operator=(const VulkanRenderer &) = delete;
 
-  bool init(GLFWwindow *window, bool enableValidation = true);
+  bool init(GLFWwindow *window, bool enableValidation = true,
+            PresentFences presentFences = PresentFences::Auto);
   void shutdown();
 
   // Texture creation & destruction
@@ -71,6 +74,7 @@ public:
   bool isInitialized() const { return device_ != VK_NULL_HANDLE; }
   VkDevice device() const { return device_; }
   bool hasFailed() const { return failed_; }
+  uint64_t presentedFrames() const { return presentedFrames_; }
   bool needsRedraw() const {
     return swapchainOutOfDate_ || !retiredSwapchains_.empty();
   }
@@ -94,7 +98,7 @@ private:
     std::vector<SwapchainImage> images;
   };
 
-  bool createInstance(bool enableValidation);
+  bool createInstance(bool enableValidation, PresentFences presentFences);
   bool selectPhysicalDevice();
   bool createLogicalDevice();
   bool createSwapchain(int width, int height);
@@ -133,6 +137,7 @@ private:
 
   Swapchain swapchain_;
   std::vector<Swapchain> retiredSwapchains_;
+  uint64_t presentedFrames_{0};
   VkExtent2D requestedExtent_{};
   uint64_t nextGeneration_{1};
   uint64_t retireBefore_{0};

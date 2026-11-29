@@ -61,9 +61,14 @@ int main(int argc, char **argv) {
   using namespace workbench;
 
   bool smokeTest = false;
+  bool fallbackSmokeTest = false;
   for (int i = 1; i < argc; ++i) {
-    if (std::string_view(argv[i]) == "--smoke-test") {
+    const std::string_view argument(argv[i]);
+    if (argument == "--smoke-test") {
       smokeTest = true;
+    } else if (argument == "--smoke-test-fallback") {
+      smokeTest = true;
+      fallbackSmokeTest = true;
     }
   }
 
@@ -85,6 +90,10 @@ int main(int argc, char **argv) {
 
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+  if (fallbackSmokeTest) {
+    // Keep the test window out of the window manager so it can resize itself.
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  }
 
   const auto sessionPath = smokeTest ? std::filesystem::path{} : savedSessionPath();
   const auto saved = smokeTest ? SessionLoad{SessionLoadStatus::Missing, {}} : loadSavedSession(sessionPath);
@@ -213,7 +222,9 @@ int main(int argc, char **argv) {
   });
 
   VulkanRenderer renderer;
-  if (!renderer.init(window)) {
+  const auto presentFences = fallbackSmokeTest ? VulkanRenderer::PresentFences::Disabled
+                                               : VulkanRenderer::PresentFences::Auto;
+  if (!renderer.init(window, true, presentFences)) {
     std::fputs("Enigma Workbench could not initialize Vulkan renderer.\n",
                stderr);
     glfwDestroyWindow(window);
@@ -280,7 +291,8 @@ int main(int argc, char **argv) {
   queue.damaged = true;
 
   int exitCode = EXIT_SUCCESS;
-  int smokeFramesRemaining = smokeTest ? 3 : 0;
+  int smokeInitialFramebufferWidth = 0;
+  bool smokePassed = false;
   while (!glfwWindowShouldClose(window) && !shouldClose) {
     if (queue.dpiChanged) {
       queue.dpiChanged = false;
@@ -338,9 +350,20 @@ int main(int argc, char **argv) {
         }
         queue.damaged = renderer.needsRedraw();
         if (smokeTest) {
-          if (--smokeFramesRemaining <= 0) {
-            shouldClose = true;
-            break;
+          const auto presented = renderer.presentedFrames();
+          if (presented >= 3) {
+            if (!fallbackSmokeTest ||
+                (smokeInitialFramebufferWidth != 0 &&
+                 queue.fbWidth != smokeInitialFramebufferWidth &&
+                 presented > 3 && !queue.damaged)) {
+              smokePassed = true;
+              break;
+            }
+            if (smokeInitialFramebufferWidth == 0) {
+              smokeInitialFramebufferWidth = queue.fbWidth;
+              const int targetWidth = layout.screenWidth == minimumWidth ? defaultWidth : minimumWidth;
+              glfwSetWindowSize(window, targetWidth, layout.screenHeight);
+            }
           }
           queue.damaged = true;
         }
@@ -385,6 +408,16 @@ int main(int argc, char **argv) {
     }
     if (snapshot != baseline && !writeSavedSession(sessionPath, snapshot)) {
       std::fputs("Could not save the Workbench session.\n", stderr);
+    }
+  }
+  if (smokeTest && exitCode == EXIT_SUCCESS) {
+    if (smokePassed) {
+      std::puts(fallbackSmokeTest
+                    ? "Workbench rendered after resize and retired the previous swapchain without present fences."
+                    : "Workbench presented 3 frames.");
+    } else {
+      std::fputs("Workbench exited before completing the smoke test.\n", stderr);
+      exitCode = EXIT_FAILURE;
     }
   }
   audio.shutdown();

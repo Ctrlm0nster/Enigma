@@ -88,10 +88,19 @@ jobs:
           timeout 40s xvfb-run -a -s '-screen 0 1320x840x24' \
             "$prefix/bin/Enigma" --smoke-test 2>&1 | tee "$stage/workbench.log"
           grep -F 'Enabled VK_LAYER_KHRONOS_validation' "$stage/workbench.log"
+          grep -Fx 'Workbench presented 3 frames.' "$stage/workbench.log"
           grep -F "Workbench fonts and museum photograph loaded from $prefix/share/enigma/assets" "$stage/workbench.log"
           for shader in solid.vert solid.frag sampled.vert sampled.frag; do
             grep -F "Loaded compiled SPIR-V: $prefix/share/enigma/shaders/$shader.spv" "$stage/workbench.log"
           done
           if grep -E 'VUID-|Validation Error' "$stage/workbench.log"; then
+            exit 1
+          fi
+          VK_LAYER_VALIDATE_SYNC=1 timeout 40s xvfb-run -a -s '-screen 0 1320x840x24' \
+            "$prefix/bin/Enigma" --smoke-test-fallback 2>&1 | tee "$stage/fallback.log"
+          grep -F 'Enabled VK_LAYER_KHRONOS_validation' "$stage/fallback.log"
+          grep -F 'Swapchain retirement: image reacquisition' "$stage/fallback.log"
+          grep -Fx 'Workbench rendered after resize and retired the previous swapchain without present fences.' "$stage/fallback.log"
+          if grep -E 'VUID-|Validation Error|SYNC-HAZARD' "$stage/fallback.log"; then
             exit 1
           fi
