@@ -40,7 +40,7 @@ amount leaves its wiring offset and the stepping behavior identical.
 | [`Session`](src/workbench/Session.cpp) constructs rotors and holds the starting settings, tape, and plugboard. | Define a validated machine settings value that can be copied from the Workbench or assembled from a search result. Move the rotor specifications and machine construction into shared core code as part of this change. |
 | [`EnigmaMachine`](src/EnigmaMachine.cpp) owns stepping, signal routing, and `processString`. | Reuse it for known-settings deciphering and candidate replay. Extract the shared stepping and rotor/reflector traversal where needed to evaluate the scrambler at a given position. |
 | [`Rotor`](src/Rotor.cpp), [`Reflector`](src/Reflector.cpp), and [`Plugboard`](src/Plugboard.cpp) own the component transformations. | Build search tables from these transformations so changes to wirings, notch handling, or ring offsets have one implementation to follow. |
-| [`Layout`](src/workbench/Layout.hpp) and [`View`](src/workbench/View.cpp) draw the instrument. | Give Decipher its own input and result state. Pass that state through the current view layer or the interface described in the [Vulkan migration plan](vulkan-migration-plan.md). |
+| [`Layout`](src/workbench/Layout.hpp) and [`View`](src/workbench/View.cpp) draw the instrument. | Give Decipher its own input and result state. Pass that state through the view interface described in the [Workbench architecture](documentation/Architecture.md). |
 
 Keep the search in C++20 and independent of the window and renderer. The
 same solver can run under Catch2, the current desktop app, and the proposed

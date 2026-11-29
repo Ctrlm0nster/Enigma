@@ -108,6 +108,39 @@ CMake checks generated SPIR-V against Vulkan 1.3 when `spirv-val` is installed.
 CI requires the validator with `ENIGMA_REQUIRE_SHADER_VALIDATION=ON`. The
 `EnigmaValidateShaders` target runs the checks directly.
 
+The Linux release workflow verifies the installed shaders and textures and
+requires three successful presentations. It also runs `--smoke-test-fallback`
+with synchronization validation enabled. That test disables present fences,
+resizes the window, and waits for the old swapchain to retire through image
+reacquisition. It passed on Intel Arc hardware and on Lavapipe in Xvfb.
+[Linux graphics checks](https://github.com/Ctrlm0nster/Enigma/actions/runs/46284544617)
+
+The Windows workflow builds with MSVC, validates shaders, and runs the
+automated tests. Its GUI smoke test uses SwiftShader's Vulkan 1.3 software
+driver to present three frames in a native Win32 window.
+[Windows graphics check](https://github.com/Ctrlm0nster/Enigma/actions/runs/46285778617)
+
+### Raylib and Vulkan comparison
+
+The last Raylib build (`7033784`) and the Vulkan `v1.0.0` release produced
+identical ciphertext and final signal paths for the same 55-letter tape with
+three, four, and five rotors. Both were Release builds tested on the same
+Arch Linux machine with an Intel Core Ultra 5 125H, Intel Arc graphics, and XWayland.
+
+| Measurement | Raylib 5.0 | Vulkan 1.3 |
+| --- | ---: | ---: |
+| Median frame time | 17.13 ms | 17.30 ms |
+| 95th-percentile frame time | 17.46 ms | 18.01 ms |
+| Median main-thread CPU time per frame | 1.01 ms | 1.00 ms |
+| Median idle process CPU, as a share of one logical core | 7.50% | 0.50% |
+
+The frame measurements cover 360 frames per renderer in hidden 1320×840
+windows, with 24 warm-up frames discarded before each of three runs. Wall
+times include pacing. Raylib kept its 60 FPS cap and 4× MSAA, and Vulkan used
+FIFO presentation. Idle measurements come from three six-second samples of
+the regular app with a visible window and no input. These numbers describe
+this machine and workload.
+
 ## Testing and Quality Assurance {#architecture_tests}
 
 The test suite in `test/test_main.cpp` and `test/bombe_panel_tests.cpp` provides comprehensive verification:
