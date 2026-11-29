@@ -346,6 +346,39 @@ mise run test
 mise run run
 ```
 
+### Install and Package a Release Build
+
+After `mise run build`, install the binaries and resources into a local prefix.
+You can launch the Workbench from any directory by using its installed path.
+
+```sh
+cmake --install build/mise --prefix "$PWD/build/install"
+"$PWD/build/install/bin/Enigma"
+```
+
+Run `mise run package` to stage the install and create a versioned `.tar.gz`
+archive with a SHA-256 checksum under `build/packages/`. For an x86-64 Linux
+desktop build, verify and extract it with these commands.
+
+```sh
+cd build/packages
+archive=Enigma-1.0.0-linux-x86_64.tar.gz
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive"
+./Enigma-1.0.0-linux-x86_64/bin/Enigma
+```
+
+Keep `bin/` and `share/enigma/` together when moving the extracted folder.
+`share/enigma/` contains the Workbench fonts, photo, shaders, and license notices.
+Packaging a core-only build produces an `EnigmaBombe-` archive with the CLI and
+project license files.
+
+The Linux binaries use the system C and C++ runtime libraries from the build's
+target distribution. The Workbench also links GLFW, FreeType, libjpeg-turbo, and
+ALSA when enabled at build time. To open its window, use an X11 or Wayland session
+supported by the installed GLFW library and a Vulkan loader with a Vulkan 1.3
+driver. `EnigmaBombe` runs without graphics or audio libraries.
+
 ---
 
 ## Verification & Testing

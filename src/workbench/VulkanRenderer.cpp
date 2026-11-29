@@ -1,23 +1,17 @@
 #include "VulkanRenderer.hpp"
 #include "BuiltinShaders.hpp"
+#include "RuntimePaths.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <optional>
 #include <set>
 #include <utility>
-
-#if defined(__linux__)
-#include <unistd.h>
-#elif defined(_WIN32)
-#include <windows.h>
-#endif
 
 namespace workbench {
 namespace {
@@ -921,51 +915,31 @@ VkShaderModule VulkanRenderer::createShaderModule(const uint32_t *code,
 VkShaderModule VulkanRenderer::loadOrFallbackShader(
     const std::string &shaderFilename, const uint32_t *fallbackCode,
     std::size_t fallbackSizeInBytes) {
-  namespace fs = std::filesystem;
-  std::string exeDir;
-#if defined(__linux__)
-  char buf[1024];
-  const ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-  if (len > 0) {
-    buf[len] = '\0';
-    exeDir = fs::path(buf).parent_path().string();
-  }
-#elif defined(_WIN32)
-  char buf[MAX_PATH];
-  const DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-  if (len > 0) {
-    exeDir = fs::path(buf).parent_path().string();
-  }
-#endif
-
-  const std::vector<std::string> searchDirs = {
-      exeDir.empty() ? "" : exeDir + "/shaders/",
-      exeDir.empty() ? "" : exeDir + "/../shaders/",
-      "shaders/",
-      "./shaders/",
-      "build/mise/shaders/",
-      "build/sanitized/shaders/"};
+  auto searchDirs = executableResourceDirectories("shaders");
+  searchDirs.insert(searchDirs.end(), {"shaders", "build/mise/shaders",
+                                       "build/sanitized/shaders"});
 
   for (const auto &dir : searchDirs) {
-    if (dir.empty()) {
+    const auto fullPath = dir / (shaderFilename + ".spv");
+    std::ifstream file(fullPath, std::ios::ate | std::ios::binary);
+    const auto fileSize = static_cast<std::streamsize>(file.tellg());
+    if (fileSize <= 0) {
       continue;
     }
-    const std::string fullPath = dir + shaderFilename + ".spv";
-    std::ifstream file(fullPath, std::ios::ate | std::ios::binary);
-    if (file.is_open()) {
-      const auto fileSize = static_cast<std::size_t>(file.tellg());
-      if (fileSize > 0 && fileSize % 4 == 0) {
-        std::vector<uint32_t> buffer(fileSize / sizeof(uint32_t));
-        file.seekg(0);
-        file.read(reinterpret_cast<char *>(buffer.data()),
-                  static_cast<std::streamsize>(fileSize));
-        VkShaderModule mod = createShaderModule(buffer.data(), fileSize);
-        if (mod != VK_NULL_HANDLE) {
-          std::clog << "[Vulkan] Loaded compiled SPIR-V: " << fullPath
-                    << '\n';
-          return mod;
-        }
-      }
+    const auto bytes = static_cast<std::size_t>(fileSize);
+    if (bytes % sizeof(uint32_t) != 0) {
+      continue;
+    }
+    std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char *>(buffer.data()), fileSize)) {
+      continue;
+    }
+    VkShaderModule mod = createShaderModule(buffer.data(), bytes);
+    if (mod != VK_NULL_HANDLE) {
+      std::clog << "[Vulkan] Loaded compiled SPIR-V: " << fullPath.string()
+                << '\n';
+      return mod;
     }
   }
 

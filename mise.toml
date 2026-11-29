@@ -22,6 +22,11 @@ depends = ["build"]
 run = "./build/mise/Enigma"
 run_windows = ".\\build\\mise\\Enigma.exe"
 
+[tasks.package]
+description = "Create a Release archive and SHA-256 checksum in build/packages"
+depends = ["build"]
+run = "cpack --config build/mise/CPackConfig.cmake -B build/packages -C Release"
+
 [tasks.docs]
 description = "Generate documentation with Doxygen and Mermaid diagrams"
 run = "doxygen Doxyfile"

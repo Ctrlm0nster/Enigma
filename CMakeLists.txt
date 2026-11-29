@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.22)
 
 project(Enigma VERSION 1.0.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
+set(ENIGMA_INSTALL_DATA_DIR "${CMAKE_INSTALL_DATADIR}/enigma")
+file(RELATIVE_PATH ENIGMA_INSTALL_RESOURCE_DIR "${CMAKE_INSTALL_FULL_BINDIR}"
+     "${CMAKE_INSTALL_FULL_DATADIR}/enigma")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -67,7 +73,7 @@ if(ENIGMA_BUILD_WORKBENCH)
   if(Vulkan_FOUND AND (TARGET glfw OR TARGET glfw3) AND Freetype_FOUND AND JPEG_FOUND)
     set(ENIGMA_WORKBENCH_AVAILABLE TRUE)
   else()
-    message(STATUS "Graphics packages not found. Building EnigmaCore only.")
+    message(STATUS "Graphics packages not found. Building EnigmaCore and EnigmaBombe.")
   endif()
 endif()
 
@@ -133,8 +139,11 @@ if(ENIGMA_WORKBENCH_AVAILABLE)
     src/workbench/ImageDecoder.cpp
     src/workbench/DrawCommand.cpp
     src/workbench/VulkanRenderer.cpp
+    src/workbench/RuntimePaths.cpp
     src/workbench/AudioEngine.cpp
   )
+  set_source_files_properties(src/workbench/RuntimePaths.cpp PROPERTIES
+    COMPILE_DEFINITIONS "ENIGMA_INSTALL_RESOURCE_DIR=\"${ENIGMA_INSTALL_RESOURCE_DIR}\"")
 
   add_executable(Enigma ${ENIGMA_SOURCES})
   target_include_directories(Enigma PRIVATE src ${FREETYPE_INCLUDE_DIRS} ${JPEG_INCLUDE_DIR})
@@ -168,6 +177,10 @@ if(ENIGMA_WORKBENCH_AVAILABLE)
     VERBATIM
   )
   add_dependencies(Enigma EnigmaAssets)
+
+  install(TARGETS Enigma RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(FILES ${ENIGMA_ASSETS} DESTINATION "${ENIGMA_INSTALL_DATA_DIR}/assets")
+  install(FILES ${SPV_OUTPUTS} DESTINATION "${ENIGMA_INSTALL_DATA_DIR}/shaders")
 endif()
 
 include(CTest)
@@ -197,6 +210,7 @@ if(BUILD_TESTING)
       src/workbench/ImageDecoder.cpp
       src/workbench/DrawCommand.cpp
       src/workbench/VulkanRenderer.cpp
+      src/workbench/RuntimePaths.cpp
       src/workbench/AudioEngine.cpp
     )
     target_include_directories(EnigmaTests PRIVATE src ${FREETYPE_INCLUDE_DIRS} ${JPEG_INCLUDE_DIR})
@@ -230,6 +244,20 @@ if(BUILD_TESTING)
 endif()
 
 include(cmake/Bombe.cmake)
+
+install(FILES LICENSE NOTICE DESTINATION "${ENIGMA_INSTALL_DATA_DIR}")
+
+set(CPACK_GENERATOR TGZ)
+set(CPACK_PACKAGE_NAME Enigma)
+if(NOT TARGET Enigma)
+  set(CPACK_PACKAGE_NAME EnigmaBombe)
+endif()
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" ENIGMA_PACKAGE_PLATFORM)
+set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${PROJECT_VERSION}-${ENIGMA_PACKAGE_PLATFORM}")
+set(CPACK_PACKAGE_CHECKSUM SHA256)
+include(CPack)
 
 find_package(Doxygen OPTIONAL_COMPONENTS dot)
 if(DOXYGEN_FOUND)
