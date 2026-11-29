@@ -26,10 +26,14 @@ enum Control : int {
   Sound, Presets, Decipher, Photo, Challenge, Paste, Clear, Copy,
   Reflector, FewerRotors, MoreRotors, ClearLeads, Reset,
   RotorControls = 20, Sockets = 60, LetterKeys = 90,
-  PresetChoices = 120, ClosePhoto = 150
+  PresetChoices = 120, ClosePhoto = 150, ModelChoices = 160
 };
 
-enum Group : int { Rotors = 1, Plugboard, Keyboard, PresetMenu };
+enum Group : int { Rotors = 1, Plugboard, Keyboard, PresetMenu, ModelMenu };
+
+int rotorModelControl(std::size_t rotor) {
+  return RotorControls + static_cast<int>(rotor) * 5;
+}
 
 FocusTargets workbenchTargets(const Session &session, const Layout &layout,
                               const InterfaceState &state) {
@@ -41,6 +45,14 @@ FocusTargets workbenchTargets(const Session &session, const Layout &layout,
     const auto count = enigma::historicalPresets().size();
     for (std::size_t i = 0; i < count; ++i) {
       targets.push_back({PresetChoices + static_cast<int>(i), layout.presetRow(i), PresetMenu});
+    }
+    return targets;
+  }
+  if (state.modelPicker) {
+    const auto menu = state.modelPicker->menu(layout);
+    const auto count = state.modelPicker->choices().size();
+    for (std::size_t i = 0; i < count; ++i) {
+      targets.push_back({ModelChoices + static_cast<int>(i), menu.option(i), ModelMenu});
     }
     return targets;
   }
@@ -72,7 +84,7 @@ FocusTargets workbenchTargets(const Session &session, const Layout &layout,
   }
   for (std::size_t i = 0; i < session.rotorCount(); ++i) {
     const auto &row = layout.rotorRows[i];
-    const int base = RotorControls + static_cast<int>(i) * 5;
+    const int base = rotorModelControl(i);
     addRotor(base, row.modelButton);
     addRotor(base + 1, row.start.decrease);
     addRotor(base + 2, row.start.increase);
@@ -99,25 +111,71 @@ FocusTargets workbenchTargets(const Session &session, const Layout &layout,
 void closeWorkbenchModal(InterfaceState &state) {
   state.photoOpen = false;
   state.presetsOpen = false;
+  state.modelPicker.reset();
   state.focusedModal = -1;
+}
+
+void openModelPicker(InterfaceState &state, const Session &session,
+                     std::optional<std::size_t> rotor = {}) {
+  state.modelPicker = ModelPicker{rotor};
+  state.focusedControl = rotor ? rotorModelControl(*rotor) : Reflector;
+  const int current = state.modelPicker->current(session);
+  const bool available = current >= 0 && static_cast<std::size_t>(current) < state.modelPicker->choices().size();
+  state.focusedModal = ModelChoices + (available ? current : 0);
+}
+
+void selectModel(Session &session, InterfaceState &state, const Layout &layout,
+                 Vector2 cursor, AudioEngine *audio) {
+  const auto picker = *state.modelPicker;
+  const auto menu = picker.menu(layout);
+  if (!checkCollisionPointRec(cursor, menu.bounds)) {
+    closeWorkbenchModal(state);
+    return;
+  }
+  const auto choices = picker.choices();
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    if (!checkCollisionPointRec(cursor, menu.option(i))) {
+      continue;
+    }
+    const auto index = static_cast<int>(i);
+    if (index != picker.current(session)) {
+      if (picker.rotor) {
+        session.setRotorType(*picker.rotor, index);
+        state.status.show("Rotor " + std::to_string(*picker.rotor + 1) +
+                          " set to " + choices[i]);
+      } else {
+        session.setReflectorIndex(index);
+        state.status.show(std::string("Using ") + choices[i]);
+      }
+      if (audio) {
+        audio->play(SoundEffect::RotorStep);
+      }
+    }
+    closeWorkbenchModal(state);
+    return;
+  }
 }
 
 void copyOutput(const Session &session, Status &status,
                 const PlatformContext &platform) {
   if (!session.output().empty()) {
     const bool copied = platform.setClipboard && platform.setClipboard(session.output());
-    status.show(copied ? "Ciphertext copied" : "Could not copy ciphertext");
+    status.show(copied ? "Ciphertext copied" : "Could not copy ciphertext",
+                copied ? StatusTone::Success : StatusTone::Error);
   }
 }
 
 void pasteInput(Session &session, Status &status,
                 const PlatformContext &platform, AudioEngine *audio = nullptr) {
   if (session.input().size() >= messageLimit) {
-    status.show("Message tape is full");
+    status.show("Message tape is full", StatusTone::Error);
     return;
   }
-  const std::string text = platform.getClipboard ? platform.getClipboard() : "";
-  const auto count = !text.empty() ? session.paste(text) : 0;
+  if (!platform.getClipboard) {
+    status.show("Clipboard is unavailable", StatusTone::Error);
+    return;
+  }
+  const auto count = session.paste(platform.getClipboard());
   if (count != 0) {
     if (audio) {
       audio->play(SoundEffect::KeyClick);
@@ -125,9 +183,9 @@ void pasteInput(Session &session, Status &status,
     }
     const std::string detail = "Pasted " + std::to_string(count) +
                                (count == 1 ? " letter" : " letters");
-    status.show(detail);
+    status.show(detail, StatusTone::Success);
   } else {
-    status.show("No A–Z letters in the clipboard");
+    status.show("No A–Z letters in the clipboard", StatusTone::Error);
   }
 }
 
@@ -190,12 +248,18 @@ void handleClick(Session &session, Layout &layout, InterfaceState &state,
           if (audio) {
             audio->play(SoundEffect::RotorStep);
           }
-          status.show(std::string("Loaded ") + std::string(presets[i].name));
+          status.show(std::string("Preset loaded. ") + std::string(presets[i].name),
+                      StatusTone::Success);
           return;
         }
       }
     }
     closeWorkbenchModal(state);
+    return;
+  }
+
+  if (state.modelPicker) {
+    selectModel(session, state, layout, cursor, audio);
     return;
   }
 
@@ -238,6 +302,7 @@ void handleClick(Session &session, Layout &layout, InterfaceState &state,
   }
   if (checkCollisionPointRec(cursor, layout.reset)) {
     session.reset();
+    state.clearSavedSessionRequested = true;
     status.show("Machine reset to defaults");
     layout = makeLayout(layout.screenWidth, layout.screenHeight,
                         session.rotorCount());
@@ -252,12 +317,7 @@ void handleClick(Session &session, Layout &layout, InterfaceState &state,
   }
 
   if (checkCollisionPointRec(cursor, layout.reflectorButton)) {
-    const int nextRefl = (session.reflectorIndex() + 1) % static_cast<int>(enigma::reflectorNames.size());
-    session.setReflectorIndex(nextRefl);
-    if (audio) {
-      audio->play(SoundEffect::RotorStep);
-    }
-    status.show(std::string("Reflector changed to ") + enigma::reflectorNames[nextRefl]);
+    openModelPicker(state, session);
     return;
   }
 
@@ -278,12 +338,7 @@ void handleClick(Session &session, Layout &layout, InterfaceState &state,
   for (std::size_t i = 0; i < session.rotorCount(); ++i) {
     const auto &row = layout.rotorRows[i];
     if (checkCollisionPointRec(cursor, row.modelButton)) {
-      const int nextType = (session.rotorTypeAt(i) + 1) % static_cast<int>(enigma::rotorNames.size());
-      session.setRotorType(i, nextType);
-      if (audio) {
-        audio->play(SoundEffect::RotorStep);
-      }
-      status.show(std::string("Rotor ") + std::to_string(i + 1) + " changed to " + enigma::rotorNames[nextType]);
+      openModelPicker(state, session, i);
       return;
     }
     const int startDelta = stepperDelta(row.start, cursor);
@@ -315,6 +370,20 @@ void handleClick(Session &session, Layout &layout, InterfaceState &state,
 
 } // namespace
 
+std::span<const char *const> ModelPicker::choices() const {
+  return rotor ? std::span<const char *const>(enigma::rotorNames)
+               : std::span<const char *const>(enigma::reflectorNames);
+}
+
+ModelMenuLayout ModelPicker::menu(const Layout &layout) const {
+  const auto anchor = rotor ? layout.rotorRows[*rotor].modelButton : layout.reflectorButton;
+  return layout.modelMenu(anchor, choices().size());
+}
+
+int ModelPicker::current(const Session &session) const {
+  return rotor ? session.rotorTypeAt(*rotor) : session.reflectorIndex();
+}
+
 Vector2 arrowDirection(int key) {
   switch (key) {
   case GLFW_KEY_LEFT: return {-1, 0};
@@ -334,7 +403,7 @@ KeyboardNavigation navigateWorkbench(const Session &session, const Layout &layou
   const bool tab = event.key == GLFW_KEY_TAB;
   const bool activate = event.key == GLFW_KEY_ENTER || event.key == GLFW_KEY_KP_ENTER ||
                         event.key == GLFW_KEY_SPACE;
-  const bool modal = state.presetsOpen || state.photoOpen;
+  const bool modal = state.hasOverlay();
   auto &current = modal ? state.focusedModal : state.focusedControl;
   if ((!tab && !activate && direction == Vector2{}) || (!tab && current < 0)) {
     return {};
@@ -359,7 +428,7 @@ KeyboardNavigation navigateWorkbench(const Session &session, const Layout &layou
 
 std::optional<Rectangle> workbenchFocus(const Session &session, const Layout &layout,
                                        const InterfaceState &state) {
-  const int current = state.photoOpen || state.presetsOpen ? state.focusedModal : state.focusedControl;
+  const int current = state.hasOverlay() ? state.focusedModal : state.focusedControl;
   if (current >= 0) {
     const auto targets = workbenchTargets(session, layout, state);
     if (const auto *target = findFocus(targets, current)) {
@@ -375,14 +444,15 @@ void rememberDecipherOpener(InterfaceState &state, const Layout &layout, Vector2
 
 void clearDisabledWorkbenchFocus(const Session &session, const Layout &layout,
                                   InterfaceState &state) {
-  if (!state.photoOpen && !state.presetsOpen && state.focusedControl >= 0 &&
+  if (!state.hasOverlay() && state.focusedControl >= 0 &&
       !workbenchFocus(session, layout, state)) {
     state.focusedControl = -1;
   }
 }
 
-void Status::show(std::string_view value) {
+void Status::show(std::string_view value, StatusTone nextTone) {
   message = value;
+  tone = nextTone;
   expiresAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(3500);
 }
 
@@ -413,14 +483,14 @@ bool handleEvent(Session &session, Layout &layout, InterfaceState &state,
     }
     if (event.action == ActionPress || event.action == ActionRepeat) {
       if (event.key == KeyEscape) {
-        if (state.photoOpen || state.presetsOpen) {
+        if (state.hasOverlay()) {
           closeWorkbenchModal(state);
         } else {
           shouldClose = true;
         }
         return true;
       }
-      if (state.presetsOpen || state.photoOpen) {
+      if (state.hasOverlay()) {
         return false;
       }
       if (event.key == KeyBackspace) {
@@ -429,7 +499,11 @@ bool handleEvent(Session &session, Layout &layout, InterfaceState &state,
       }
       const bool control = (static_cast<unsigned>(event.mods) & ModControl) != 0;
       if (control && (event.key == KeyC || event.key == 'c')) {
-        copyOutput(session, state.status, platform);
+        if (session.output().empty()) {
+          state.status.show("No ciphertext to copy", StatusTone::Error);
+        } else {
+          copyOutput(session, state.status, platform);
+        }
         return true;
       }
       if (control && (event.key == KeyV || event.key == 'v')) {
@@ -441,7 +515,7 @@ bool handleEvent(Session &session, Layout &layout, InterfaceState &state,
   }
   case EventType::Char: {
     const bool control = (static_cast<unsigned>(event.mods) & ModControl) != 0;
-    if (control || state.presetsOpen || state.photoOpen) {
+    if (control || state.hasOverlay()) {
       return false;
     }
     uint32_t cp = event.codepoint;
@@ -461,7 +535,7 @@ bool handleEvent(Session &session, Layout &layout, InterfaceState &state,
   case EventType::MouseButton: {
     if (event.button == MouseButtonLeft) {
       if (event.action == ActionPress) {
-        if (!state.photoOpen && !state.presetsOpen) {
+        if (!state.hasOverlay()) {
           state.focusedControl = -1;
         }
         handleClick(session, layout, state, event.cursor, platform, audio);

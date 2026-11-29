@@ -125,6 +125,7 @@ if(ENIGMA_WORKBENCH_AVAILABLE)
   set(ENIGMA_SOURCES
     src/main.cpp
     src/workbench/Session.cpp
+    src/workbench/SessionStorage.cpp
     src/workbench/Layout.cpp
     src/workbench/Input.cpp
     src/workbench/View.cpp
@@ -220,6 +221,10 @@ if(BUILD_TESTING)
     enigma_enable_sanitizers(EnigmaTests)
   endif()
 
+  target_sources(EnigmaTests PRIVATE
+    src/workbench/SessionStorage.cpp
+    test/session_storage_tests.cpp
+  )
   include(${ENIGMA_CATCH2_SOURCE_DIR}/extras/Catch.cmake)
   catch_discover_tests(EnigmaTests)
 endif()

@@ -47,7 +47,7 @@ to load historical WWII keys, or use **+** beside **Rotor settings** to add four
 | Connect / remove plug leads | Click unpatched or connected sockets (up to 10 pairs) |
 | Clear plugboard | **Clear leads** |
 | Start a new message | **Clear** |
-| Restore default configuration | **Reset machine** |
+| Clear the saved session and restore the default machine | **Reset session** |
 | Open cryptanalysis suite | **Decipher** (known key decoding & Bombe search) |
 | View original machine | **Machine photo** (Imperial War Museum photo) |
 

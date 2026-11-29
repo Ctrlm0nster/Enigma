@@ -2,6 +2,7 @@
 #include "Charactermap.hpp"
 #include "bombe/DecipherPanel.hpp"
 #include "bombe/DecipherInput.hpp"
+#include "workbench/Controls.hpp"
 #include "workbench/FontAtlas.hpp"
 #include "workbench/Input.hpp"
 #include "workbench/InputDispatch.hpp"
@@ -31,10 +32,14 @@ struct PanelInput {
   bombe::DecipherPanel panel;
   workbench::Session session;
   std::string clipboard;
+  bool clipboardWritable = true;
   int width = workbench::minimumWidth;
   int height = workbench::minimumHeight;
   const workbench::PlatformContext platform{
       .setClipboard = [this](std::string_view text) {
+        if (!clipboardWritable) {
+          return false;
+        }
         clipboard = text;
         return true;
       },
@@ -97,6 +102,11 @@ struct KeyboardApp {
           .action = GLFW_PRESS, .mods = mods});
   }
 
+  void click(workbench::Vector2 point) {
+    send({.type = workbench::EventType::MouseButton, .action = GLFW_PRESS,
+          .button = GLFW_MOUSE_BUTTON_LEFT, .cursor = point});
+  }
+
   void tab(int count = 1, int mods = 0) {
     for (int i = 0; i < count; ++i) {
       key(GLFW_KEY_TAB, mods);
@@ -125,6 +135,55 @@ struct KeyboardApp {
 };
 
 } // namespace
+
+TEST_CASE("Pointer feedback follows controls across resize and modal transitions",
+          "[workbench][input]") {
+  using namespace workbench;
+  KeyboardApp app;
+  const auto sound = center(app.layout.soundToggle);
+  app.click(sound);
+  CHECK(app.state.pointerPress == sound);
+  CHECK(controlColors(app.layout.soundToggle, {sound, app.state.pointerPress},
+                      true, ButtonTone::Normal).fill == well);
+  const auto photo = center(app.layout.openPhoto);
+  app.send({.type = EventType::CursorPos, .cursor = photo});
+  CHECK(controlColors(app.layout.openPhoto, {photo, app.state.pointerPress},
+                      true, ButtonTone::Normal).fill == hoverFill);
+  app.send({.type = EventType::MouseButton, .action = GLFW_RELEASE,
+            .button = GLFW_MOUSE_BUTTON_LEFT, .cursor = photo});
+  CHECK_FALSE(app.state.pointerPress);
+
+  app.click(sound);
+  app.send({.type = EventType::WindowResize, .width = 1320, .height = 840});
+  CHECK_FALSE(app.state.pointerPress);
+
+  app.click(center(app.layout.presetsButton));
+  REQUIRE(app.state.presetsOpen);
+  CHECK_FALSE(app.state.pointerPress);
+  const auto row = app.layout.presetRow(1);
+  app.click({right(row) - 2, center(row).y});
+  CHECK_FALSE(app.state.presetsOpen);
+  CHECK_FALSE(app.state.pointerPress);
+  CHECK(app.state.status.current().starts_with("Preset loaded. "));
+
+  app.click(center(decipherLauncher(app.layout.content)));
+  REQUIRE(app.panel.isOpen());
+  CHECK_FALSE(app.state.pointerPress);
+  app.click({220, 104});
+  app.click({396, 104});
+  app.click({550, 104});
+  REQUIRE(app.panel.isSharing());
+  CHECK_FALSE(app.state.pointerPress);
+  const Vector2 copy{859, 597};
+  app.click(copy);
+  CHECK(app.state.pointerPress == copy);
+  CHECK(app.clipboard.starts_with("ENIGMA-CHALLENGE/1\n"));
+  CHECK(dispatchInput({.type = EventType::MouseButton, .action = GLFW_RELEASE,
+                       .button = GLFW_MOUSE_BUTTON_LEFT, .cursor = copy},
+                      app.platform, app.session, app.layout, app.state,
+                      app.panel, editorFont(), app.shouldClose));
+  CHECK_FALSE(app.state.pointerPress);
+}
 
 TEST_CASE(
     "Decipher panel copies plaintext and applies a recovered key explicitly",
@@ -482,8 +541,10 @@ TEST_CASE("Selecting and copying a Bombe key survives more matches arriving",
   input.click(707, 104);
   input.key(GLFW_KEY_F7);
   input.waitFor([&] { return input.panel.isPaused(); });
+  CHECK(input.panel.searchStatus() == "Paused at checkpoint");
 
   input.click(866, 635);
+  CHECK(input.panel.actionStatus() == "Recovered key copied");
   const auto firstKey = input.clipboard;
   input.key(GLFW_KEY_C, GLFW_MOD_CONTROL);
   const auto firstPlaintext = input.clipboard;
@@ -495,15 +556,28 @@ TEST_CASE("Selecting and copying a Bombe key survives more matches arriving",
   CHECK(secondKey.starts_with("Rotors I II III"));
   CHECK(secondKey.find("Crib position 1") != std::string::npos);
   input.click(612, 635);
+  CHECK(input.panel.actionStatus() == "Plaintext copied");
+  CHECK(input.panel.searchStatus() == "Paused at checkpoint");
   const auto secondPlaintext = input.clipboard;
   CHECK(secondPlaintext != firstPlaintext);
   CHECK(input.session.output() == originalOutput);
 
   input.key(GLFW_KEY_F6);
   input.waitFor([&] { return !input.panel.isRunning(); });
+  const std::string outcome(input.panel.searchStatus());
+  CHECK(outcome.starts_with("Result limit reached"));
+  CHECK(input.panel.actionStatus() == "Plaintext copied");
+  input.clipboardWritable = false;
+  input.click(866, 635);
+  CHECK(input.panel.actionStatus() == "Could not copy the recovered key");
+  CHECK(input.panel.searchStatus() == outcome);
+  CHECK(input.clipboard == secondPlaintext);
+  input.clipboardWritable = true;
   input.click(866, 635);
   CHECK(input.clipboard == secondKey);
   input.click(735, 635);
+  CHECK(input.panel.actionStatus() == "Match 2 loaded in Workbench");
+  CHECK(input.panel.searchStatus() == outcome);
   CHECK(input.session.input() == request.ciphertext);
   CHECK(input.session.output() == secondPlaintext);
   input.click(595, 326);
@@ -652,7 +726,16 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   REQUIRE(app.focus() == app.layout.rotorRows[0].modelButton);
   const auto model = app.session.rotorTypeAt(0);
   app.key(GLFW_KEY_ENTER);
-  CHECK(app.session.rotorTypeAt(0) == (model + 1) % static_cast<int>(rotorNames.size()));
+  REQUIRE(app.state.modelPicker);
+  CHECK(app.session.rotorTypeAt(0) == model);
+  const auto menu = app.state.modelPicker->menu(app.layout);
+  CHECK(app.focus() == menu.option(static_cast<std::size_t>(model)));
+  app.key(GLFW_KEY_RIGHT);
+  CHECK(app.focus() == menu.option(9));
+  app.key(GLFW_KEY_SPACE);
+  CHECK_FALSE(app.state.modelPicker);
+  CHECK(app.session.rotorTypeAt(0) == 9);
+  CHECK(app.focus() == app.layout.rotorRows[0].modelButton);
 
   app.tabTo(app.layout.clearPlugboard);
   app.key(GLFW_KEY_ENTER);
@@ -670,6 +753,115 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   app.key(GLFW_KEY_RIGHT);
   app.key(GLFW_KEY_ENTER);
   CHECK(app.session.input() == "ABCW");
+}
+
+TEST_CASE("Machine model pickers preserve settings and replay the complete signal path",
+          "[workbench][models]") {
+  using namespace workbench;
+  auto expected = bombe::parseSettings("MCK", "03 02 05", "AZ BY CR");
+  std::size_t rotor = 1;
+  std::size_t rotorModel = 6;
+  std::size_t reflector = 2;
+  SECTION("Three rotors") {}
+  SECTION("M4 Triton Shark") {
+    expected = enigma::historicalPresets()[1].settings;
+    rotor = 0;
+    rotorModel = 9;
+    reflector = 4;
+  }
+  SECTION("M4 Atlantic Wolfpack") {
+    expected = enigma::historicalPresets()[2].settings;
+    rotor = 0;
+    rotorModel = 9;
+    reflector = 4;
+  }
+  SECTION("Five rotors") {
+    expected = bombe::parseSettings("MQKZS", "03 02 05 22 15", "AZ BY CR");
+    rotor = 4;
+    reflector = 0;
+  }
+
+  KeyboardApp app;
+  app.session.applySettings(expected);
+  app.layout = makeLayout(minimumWidth, minimumHeight, app.session.rotorCount());
+  constexpr std::string_view tape = "TIDECHANGETONIGHT";
+  app.type(tape);
+  REQUIRE(app.session.input() == tape);
+  const auto before = app.session.output();
+
+  const auto assertReplay = [&] {
+    auto machine = enigma::makeMachine(expected);
+    SignalTrace last;
+    std::string replay;
+    for (char letter : tape) {
+      last = machine.processCharWithTrace(letter);
+      replay += last.output;
+    }
+    const auto settings = app.session.settings();
+    CHECK(settings.rotorCount == expected.rotorCount);
+    CHECK(settings.rotorTypes == expected.rotorTypes);
+    CHECK(settings.reflectorIndex == expected.reflectorIndex);
+    CHECK(settings.starts == expected.starts);
+    CHECK(settings.rings == expected.rings);
+    CHECK(settings.plugPairs == expected.plugPairs);
+    CHECK(app.session.input() == tape);
+    CHECK(app.session.output() == replay);
+    REQUIRE(app.session.trace());
+    const auto &trace = *app.session.trace();
+    CHECK(trace.input == last.input);
+    CHECK(trace.plugboardForward == last.plugboardForward);
+    CHECK(trace.rotorForward == last.rotorForward);
+    CHECK(trace.reflected == last.reflected);
+    CHECK(trace.rotorBackward == last.rotorBackward);
+    CHECK(trace.output == last.output);
+    for (std::size_t i = 0; i < expected.rotorCount; ++i) {
+      CHECK(app.session.positionAt(i) == machine.getRotors()[i].getPosition());
+    }
+  };
+
+  const auto rotorButton = app.layout.rotorRows[rotor].modelButton;
+  app.click(center(rotorButton));
+  REQUIRE(app.state.modelPicker);
+  CHECK(app.state.modelPicker->rotor == rotor);
+  CHECK(app.state.modelPicker->choices().size() == enigma::rotorNames.size());
+  CHECK(app.state.modelPicker->current(app.session) == expected.rotorTypes[rotor]);
+  app.type("B");
+  app.click(center(decipherLauncher(app.layout.content)));
+  CHECK_FALSE(app.panel.isOpen());
+  CHECK_FALSE(app.state.modelPicker);
+  CHECK(app.focus() == rotorButton);
+  CHECK(app.session.input() == tape);
+  CHECK(app.session.output() == before);
+
+  app.key(GLFW_KEY_ENTER);
+  REQUIRE(app.state.modelPicker);
+  app.send({.type = EventType::WindowResize, .width = defaultWidth, .height = defaultHeight});
+  const auto rotorMenu = app.state.modelPicker->menu(app.layout);
+  CHECK(app.focus() == rotorMenu.option(static_cast<std::size_t>(expected.rotorTypes[rotor])));
+  app.click(center(rotorMenu.option(rotorModel)));
+  CHECK_FALSE(app.state.modelPicker);
+  CHECK(app.focus() == app.layout.rotorRows[rotor].modelButton);
+  expected.rotorTypes[rotor] = static_cast<int>(rotorModel);
+  assertReplay();
+
+  app.click(center(app.layout.reflectorButton));
+  REQUIRE(app.state.modelPicker);
+  CHECK_FALSE(app.state.modelPicker->rotor);
+  CHECK(app.state.modelPicker->choices().size() == enigma::reflectorNames.size());
+  const auto reflectorMenu = app.state.modelPicker->menu(app.layout);
+  CHECK(app.focus() == reflectorMenu.option(static_cast<std::size_t>(expected.reflectorIndex)));
+  app.key(GLFW_KEY_ESCAPE);
+  CHECK_FALSE(app.state.modelPicker);
+  CHECK(app.focus() == app.layout.reflectorButton);
+  CHECK_FALSE(app.shouldClose);
+
+  app.key(GLFW_KEY_SPACE);
+  REQUIRE(app.state.modelPicker);
+  app.click(center(reflectorMenu.option(reflector)));
+  CHECK_FALSE(app.state.modelPicker);
+  CHECK(app.focus() == app.layout.reflectorButton);
+  expected.reflectorIndex = static_cast<int>(reflector);
+  assertReplay();
 }
 
 TEST_CASE("Keyboard-only Bombe search browses matches and restores the Workbench opener",

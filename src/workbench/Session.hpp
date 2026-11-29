@@ -86,6 +86,8 @@ public:
   std::size_t rotorCount() const { return rotorCount_; }
   enigma::MachineSettings settings() const;
   void applySettings(const enigma::MachineSettings &settings);
+  /** Rebuilds the tape and trace from a saved key and restores inactive rotor slots. */
+  void restore(const enigma::MachineSettings &settings, std::string_view plaintext);
   void loadPreset(std::size_t presetIndex);
 
   int rotorTypeAt(std::size_t rotor) const { return rotorTypes_[rotor]; }

@@ -45,6 +45,12 @@ struct RotorRow {
   Rectangle liveWindow;  ///< Currently visible live letter window.
 };
 
+struct ModelMenuLayout {
+  Rectangle bounds;
+
+  Rectangle option(std::size_t index) const;
+};
+
 /**
  * @struct Layout
  * @brief Comprehensive UI coordinate and bounding box hierarchy.
@@ -85,6 +91,7 @@ struct Layout {
   float plugRadius;     ///< Radius for plugboard socket circles.
 
   Rectangle presetRow(std::size_t index) const;
+  ModelMenuLayout modelMenu(Rectangle opener, std::size_t choices) const;
 };
 
 Rectangle decipherLauncher(Rectangle content);

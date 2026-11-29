@@ -12,6 +12,12 @@ constexpr float toolbarGap = 10;
 constexpr float toolbarHeight = 38;
 constexpr float photoWidth = 166;
 constexpr float presetRowHeight = 66;
+constexpr float modelMenuWidth = 256;
+constexpr float modelMenuHeader = 42;
+constexpr float modelOptionHeight = 34;
+constexpr float modelOptionGap = 6;
+constexpr float modelMenuInset = 10;
+constexpr std::size_t modelColumns = 2;
 
 Stepper makeStepper(float x, float y, float width) {
   constexpr float button = 28;
@@ -98,6 +104,25 @@ Rectangle Layout::presetRow(std::size_t index) const {
           presetsMenu.width - 16, presetRowHeight - 4};
 }
 
+Rectangle ModelMenuLayout::option(std::size_t index) const {
+  const float column = static_cast<float>(index % modelColumns);
+  const float row = static_cast<float>(index / modelColumns);
+  const float width = (bounds.width - 2 * modelMenuInset - modelOptionGap) /
+                      static_cast<float>(modelColumns);
+  return {bounds.x + modelMenuInset + column * (width + modelOptionGap),
+          bounds.y + modelMenuHeader + row * (modelOptionHeight + modelOptionGap),
+          width, modelOptionHeight};
+}
+
+ModelMenuLayout Layout::modelMenu(Rectangle opener, std::size_t choices) const {
+  const auto rows = (choices + modelColumns - 1) / modelColumns;
+  const float height = modelMenuHeader + static_cast<float>(rows) *
+      (modelOptionHeight + modelOptionGap) - modelOptionGap + modelMenuInset;
+  const float x = std::min(opener.x, right(content) - modelMenuWidth);
+  const float y = std::min(bottom(opener) + 6, bottom(content) - height);
+  return {{x, y, modelMenuWidth, height}};
+}
+
 Rectangle decipherLauncher(Rectangle content) {
   constexpr float width = 106;
   return {right(content) - photoWidth - toolbarGap - width, 24, width,
@@ -125,7 +150,7 @@ Layout makeLayout(int screenWidth, int screenHeight, std::size_t rotorCount) {
   const float lampboardHeight = 130 + extraHeight * 0.35F;
   const float keyboardHeight = consoleHeight - messageHeight - lampboardHeight - 2 * gap;
   const float rotorRowHeight = 32 + extraHeight * 0.06F;
-  const float rotorHeight = 82 + static_cast<float>(rotorCount) * rotorRowHeight;
+  const float rotorHeight = 88 + static_cast<float>(rotorCount) * rotorRowHeight;
 
   layout.content = {left, top, contentWidth, availableHeight};
   layout.message = {left, top, mainWidth, messageHeight};

@@ -37,6 +37,15 @@ void Session::applySettings(const enigma::MachineSettings &settings) {
   *this = std::move(replacement);
 }
 
+void Session::restore(const enigma::MachineSettings &settings, std::string_view plaintext) {
+  Session restored;
+  restored.starts_ = settings.starts;
+  restored.rings_ = settings.rings;
+  restored.applySettings(settings);
+  restored.paste(plaintext);
+  *this = std::move(restored);
+}
+
 void Session::loadPreset(std::size_t presetIndex) {
   const auto presets = enigma::historicalPresets();
   if (presetIndex < presets.size()) {

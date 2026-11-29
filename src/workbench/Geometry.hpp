@@ -68,6 +68,17 @@ inline constexpr Color wireLit{201, 150, 83, 255};
 inline constexpr Color wireIdle{110, 117, 127, 255};
 inline constexpr Color white{255, 255, 255, 255};
 
+enum class StatusTone { Info, Success, Error };
+
+inline constexpr Color statusColor(StatusTone tone) {
+  switch (tone) {
+  case StatusTone::Info: return muted;
+  case StatusTone::Success: return foreground;
+  case StatusTone::Error: return amber;
+  }
+  return foreground;
+}
+
 inline constexpr float right(Rectangle box) { return box.x + box.width; }
 inline constexpr float bottom(Rectangle box) { return box.y + box.height; }
 
