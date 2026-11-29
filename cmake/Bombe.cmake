@@ -7,6 +7,7 @@ add_executable(EnigmaBombe src/bombe/main.cpp)
 target_link_libraries(EnigmaBombe PRIVATE EnigmaCore)
 enigma_set_warnings(EnigmaBombe)
 enigma_enable_sanitizers(EnigmaBombe)
+install(TARGETS EnigmaBombe RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 find_package(Threads REQUIRED)
 if(TARGET Enigma)

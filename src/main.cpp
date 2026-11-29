@@ -221,13 +221,24 @@ int main(int argc, char **argv) {
     return EXIT_FAILURE;
   }
 
-  Assets assets = loadAssets(renderer, "", queue.dpiScale);
-  if (!assets.fontsLoaded) {
-    std::fputs("Enigma Workbench could not load any fonts.\n", stderr);
+  const auto assetDir = resolveAssetDirectory();
+  Assets assets = loadAssets(renderer, assetDir, queue.dpiScale);
+  const bool missingSmokeTexture = smokeTest &&
+      (assets.title.textureId() == 0 || assets.ui.textureId() == 0 ||
+       assets.mono.textureId() == 0 || !assets.photoAvailable);
+  if (!assets.fontsLoaded || missingSmokeTexture) {
+    std::fprintf(stderr, "Enigma Workbench could not load %s from %s.\n",
+                 missingSmokeTexture ? "all smoke-test textures" : "any fonts",
+                 assetDir.c_str());
+    unloadAssets(renderer, assets);
     renderer.shutdown();
     glfwDestroyWindow(window);
     glfwTerminate();
     return EXIT_FAILURE;
+  }
+  if (smokeTest) {
+    std::printf("Workbench fonts and museum photograph loaded from %s\n",
+                assetDir.c_str());
   }
   Session session;
   if (saved.snapshot) {
@@ -273,7 +284,7 @@ int main(int argc, char **argv) {
   while (!glfwWindowShouldClose(window) && !shouldClose) {
     if (queue.dpiChanged) {
       queue.dpiChanged = false;
-      reloadFontAtlases(renderer, assets, queue.dpiScale);
+      reloadFontAtlases(renderer, assets, queue.dpiScale, assetDir);
       queue.damaged = true;
     }
 

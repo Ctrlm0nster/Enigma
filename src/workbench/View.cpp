@@ -7,6 +7,7 @@
 #include "ImageDecoder.hpp"
 #include "Input.hpp"
 #include "Layout.hpp"
+#include "RuntimePaths.hpp"
 #include "Session.hpp"
 #include "Typography.hpp"
 #include "VulkanRenderer.hpp"
@@ -20,42 +21,17 @@
 #include <string>
 #include <string_view>
 
-#if defined(__linux__)
-#include <unistd.h>
-#elif defined(_WIN32)
-#include <windows.h>
-#endif
-
 namespace workbench {
 
 std::string resolveAssetDirectory() {
   namespace fs = std::filesystem;
-  std::string exeDir;
-#if defined(__linux__)
-  char buf[1024];
-  const ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-  if (len > 0) {
-    buf[len] = '\0';
-    exeDir = fs::path(buf).parent_path().string();
-  }
-#elif defined(_WIN32)
-  char buf[MAX_PATH];
-  const DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-  if (len > 0) {
-    exeDir = fs::path(buf).parent_path().string();
-  }
-#endif
-
-  const std::vector<std::string> candidates = {
-      exeDir.empty() ? "" : exeDir + "/assets",
-      exeDir.empty() ? "" : exeDir + "/../assets",
-      "./assets",
-      "assets",
-      "../assets"};
+  auto candidates = executableResourceDirectories("assets");
+  candidates.insert(candidates.end(), {"assets", "../assets"});
 
   for (const auto &cand : candidates) {
-    if (!cand.empty() && fs::exists(cand + "/InstrumentSerif-Regular.ttf")) {
-      return cand;
+    std::error_code error;
+    if (fs::is_regular_file(cand / "InstrumentSerif-Regular.ttf", error)) {
+      return cand.string();
     }
   }
   return "assets";

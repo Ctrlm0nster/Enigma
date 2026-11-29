@@ -11,7 +11,24 @@ The project provides two tools:
 - **`Enigma`**: An interactive desktop workbench rendered via Vulkan 1.3 with real-time signal path tracing, a physical 26-bulb lampboard, catenary plugboard patch cables, procedurally synthesized mechanical acoustics, and an embedded Bombe decipher panel.
 - **`EnigmaBombe`**: A standalone command-line solver for direct message decipherment and multi-threaded crib searches across rotor permutations, ring settings, and plugboard leads.
 
-Try the [Bombe walkthrough](documentation/BombeWalkthrough.md) to solve the same puzzle in the Workbench and CLI and see how crib length and position change the results.
+## Quick start
+
+Download the desktop or CLI-only archive and its matching SHA-256 file. The
+binary downloads were built and tested on Arch Linux x86-64. [Enigma 1.0.0 downloads and release notes](https://github.com/Ctrlm0nster/Enigma/releases/tag/v1.0.0)
+
+```sh
+archive=Enigma-1.0.0-linux-x86_64.tar.gz
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive"
+./Enigma-1.0.0-linux-x86_64/bin/Enigma
+```
+
+In the Workbench, type a message to see the rotors step and the output lamp
+light. For your first puzzle, open **Decipher** → **Bombe search** and follow the
+sample from ciphertext to crib, recovered key, and plaintext. [Bombe walkthrough](documentation/BombeWalkthrough.md)
+
+The desktop app needs the system graphics and runtime libraries listed in the
+packaging instructions. [Runtime dependencies and source builds](#install-and-package-a-release-build)
 
 ![Enigma Workbench](documentation/images/workbench.png)
 
@@ -345,6 +362,39 @@ mise run build
 mise run test
 mise run run
 ```
+
+### Install and Package a Release Build
+
+After `mise run build`, install the binaries and resources into a local prefix.
+You can launch the Workbench from any directory by using its installed path.
+
+```sh
+cmake --install build/mise --prefix "$PWD/build/install"
+"$PWD/build/install/bin/Enigma"
+```
+
+Run `mise run package` to stage the install and create a versioned `.tar.gz`
+archive with a SHA-256 checksum under `build/packages/`. For an x86-64 Linux
+desktop build, verify and extract it with these commands.
+
+```sh
+cd build/packages
+archive=Enigma-1.0.0-linux-x86_64.tar.gz
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive"
+./Enigma-1.0.0-linux-x86_64/bin/Enigma
+```
+
+Keep `bin/` and `share/enigma/` together when moving the extracted folder.
+`share/enigma/` contains the Workbench fonts, photo, shaders, and license notices.
+Packaging a core-only build produces an `EnigmaBombe-` archive with the CLI and
+project license files.
+
+The Linux binaries use the system C and C++ runtime libraries from the build's
+target distribution. The Workbench also links GLFW, FreeType, libjpeg-turbo, and
+ALSA when enabled at build time. To open its window, use an X11 or Wayland session
+supported by the installed GLFW library and a Vulkan loader with a Vulkan 1.3
+driver. `EnigmaBombe` runs without graphics or audio libraries.
 
 ---
 
