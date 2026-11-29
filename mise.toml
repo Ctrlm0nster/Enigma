@@ -16,6 +16,12 @@ description = "Build and run the Enigma tests"
 depends = ["build"]
 run = "ctest --test-dir build/mise --output-on-failure"
 
+[tasks.tidy]
+description = "Check clang-tidy diagnostics against the reviewed baseline"
+depends = ["configure"]
+tools = { "pypi:clang-tidy" = "23.1.4" }
+run = "python3 tools/check_clang_tidy.py"
+
 [tasks.run]
 description = "Build and launch Enigma Workbench"
 depends = ["build"]

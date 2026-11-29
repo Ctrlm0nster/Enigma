@@ -424,6 +424,26 @@ cmake --build build-sanitized
 ctest --test-dir build-sanitized --output-on-failure
 ```
 
+### clang-tidy Baseline
+
+Run `mise run tidy` after installing the Workbench build dependencies and
+Python 3.10 or later with `uv` or `pipx`. Mise installs clang-tidy 23.1.4 for
+this task and configures the Release compilation database at
+`build/mise/compile_commands.json`. The Ubuntu 24.04 CI job runs the same task.
+
+The check runs `bugprone-*`, `clang-analyzer-*`, and `performance-*` over
+project files under `include/`, `src/`, and `test/`. The baseline records the
+file, check, diagnostic message, source text, and number of occurrences.
+Moving a warning to another line in the same file preserves its fingerprint,
+including test registration warnings whose generated names contain a line number.
+New warnings fail the check and report their current file, line, column, and
+check name. [Reviewed clang-tidy baseline](tools/clang-tidy-baseline.tsv)
+
+When you fix baseline warnings or deliberately change the analyzer version or
+checks, run `mise run tidy --write-baseline` and review the baseline diff with
+the change. The comparison also reports how many baseline occurrences are
+absent in the current run.
+
 ### Test Coverage Highlights
 - **Reciprocal Symmetry**: Bidirectional reversibility across arbitrary rotor types, ring offsets, and plug configurations.
 - **Double-Stepping Pawl Anomaly**: Stepping boundary edge cases verifying authentic middle/slow rotor interaction.

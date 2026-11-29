@@ -24,6 +24,7 @@ CLI-only archives for Arch Linux x86-64 with SHA-256 checksums. [Downloads and r
 
 Release smoke checks run the extracted CLI against the walkthrough and render the relocated Workbench archive with Vulkan validation. The Workbench round-trip test checks that a recovered key replays the expected plaintext.
 
-## Planned next
+## Development since 1.0.0
 
-- Record existing clang-tidy diagnostics so CI can flag newly introduced correctness warnings.
+- The pinned clang-tidy check compares project diagnostics with a reviewed
+  baseline and reports new warnings with their current source locations.
