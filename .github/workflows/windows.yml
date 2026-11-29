@@ -94,20 +94,34 @@ jobs:
             Where-Object { Test-Path (Join-Path $_.DirectoryName 'vk_swiftshader.dll') } |
             Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
           if (!$driver) { throw 'Chrome SwiftShader Vulkan driver not found' }
-          $env:VK_DRIVER_FILES = $driver.FullName
+          # Elevated Windows runners ignore environment-only driver overrides.
+          $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          if (!(Test-Path $drivers)) { New-Item -Path $drivers -Force | Out-Null }
+          $manifest = $driver.FullName
+          $previous = (Get-Item $drivers).GetValue($manifest)
+          New-ItemProperty -Path $drivers -Name $manifest -PropertyType DWord -Value 0 -Force | Out-Null
+          $env:VK_LOADER_DEBUG = 'error,warn,driver'
           $stdout = "$env:RUNNER_TEMP/enigma-graphics.stdout"
           $stderr = "$env:RUNNER_TEMP/enigma-graphics.stderr"
-          $process = Start-Process -FilePath (Resolve-Path 'build/windows/Enigma.exe') `
-            -ArgumentList '--smoke-test' -RedirectStandardOutput $stdout `
-            -RedirectStandardError $stderr -NoNewWindow -PassThru
-          if (!$process.WaitForExit(45000)) {
-            $process.Kill()
-            $process.WaitForExit()
+          try {
+            $process = Start-Process -FilePath (Resolve-Path 'build/windows/Enigma.exe') `
+              -ArgumentList '--smoke-test' -RedirectStandardOutput $stdout `
+              -RedirectStandardError $stderr -NoNewWindow -PassThru
+            if (!$process.WaitForExit(45000)) {
+              $process.Kill()
+              $process.WaitForExit()
+              Get-Content $stdout, $stderr
+              throw 'Workbench graphics smoke test timed out'
+            }
             Get-Content $stdout, $stderr
-            throw 'Workbench graphics smoke test timed out'
-          }
-          Get-Content $stdout, $stderr
-          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
-          if (!(Select-String -Path $stdout -SimpleMatch 'Workbench presented 3 frames.' -Quiet)) {
-            throw 'Workbench smoke test did not report three presented frames'
+            if ($process.ExitCode -ne 0) { throw "Workbench exited with code $($process.ExitCode)" }
+            if (!(Select-String -Path $stdout -Pattern 'Workbench presented 3 frames.' -SimpleMatch -Quiet)) {
+              throw 'Workbench smoke test did not report three presented frames'
+            }
+          } finally {
+            if ($null -eq $previous) {
+              Remove-ItemProperty -Path $drivers -Name $manifest
+            } else {
+              Set-ItemProperty -Path $drivers -Name $manifest -Value $previous
+            }
           }
