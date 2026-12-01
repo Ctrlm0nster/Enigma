@@ -158,12 +158,19 @@ if(ENIGMA_WORKBENCH_AVAILABLE)
 
   set(ENIGMA_ASSETS
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/Enigma-Imperial-War-Museum.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/enigma-mark.tga"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/workbench-enamel.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/workbench-keycap.tga"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/workbench-paper.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ATTRIBUTION.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/InstrumentSerif-Regular.ttf"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/InstrumentSerif-OFL.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/Montserrat-Medium.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/Inter-Medium.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/Inter-SemiBold.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/Inter-OFL.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/IBMPlexMono-Medium.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/IBMPlexMono-OFL.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/Montserrat-OFL.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Medium.ttf"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-OFL.txt"
   )
   add_custom_target(EnigmaAssets ALL

@@ -22,6 +22,7 @@ namespace bombe {
 namespace {
 
 using namespace workbench;
+using namespace workbench::theme;
 
 struct PanelLayout {
   Rectangle body;
@@ -172,10 +173,6 @@ std::string_view searchOutcome(const SearchResult &result) {
   return {};
 }
 
-ButtonTone selection(bool selected) {
-  return selected ? ButtonTone::Selected : ButtonTone::Normal;
-}
-
 struct TextLayout {
   Rectangle area;
   float size;
@@ -256,7 +253,7 @@ TextLayout textLayout(const FontAtlas &mono, Rectangle bounds, bool grouped) {
 void drawTextBox(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
                  const TextLayout &view, std::string_view text, std::size_t first,
                  std::optional<std::size_t> caret, std::size_t anchor,
-                 std::optional<std::size_t> crib, std::size_t cribLength, Color ink) {
+                 std::optional<std::size_t> crib, std::size_t cribLength, Color textInk) {
   const auto start = view.grouped ? first * view.columns : first;
   const auto end = start + view.columns * view.rows;
   const auto cursor = caret.value_or(anchor);
@@ -265,16 +262,19 @@ void drawTextBox(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
   for (auto i = std::max(start, selectionStart); i < std::min(end, selectionEnd); ++i) {
     const auto point = view.position(i, first);
     draw.addRectangle({point.x, point.y, view.advance, view.lineAdvance},
-                      Color{53, 74, 98, 255});
+                      selectionFill);
   }
   for (std::size_t i = start; i < std::min(end, text.size()); ++i) {
     const auto point = view.position(i, first);
     const bool inCrib = crib && i >= *crib && i - *crib < cribLength;
-    draw.addText(mono, text.substr(i, 1), point, view.size, inCrib ? amber : ink);
+    if (inCrib && (i < selectionStart || i >= selectionEnd)) {
+      draw.addRectangle({point.x, point.y, view.advance, view.lineAdvance}, cribFill);
+    }
+    draw.addText(mono, text.substr(i, 1), point, view.size, inCrib ? amberInk : textInk);
   }
   if (caret && *caret >= start && *caret < end) {
     const auto point = view.position(*caret, first);
-    draw.addRectangle({point.x - 1, point.y + 1, 1.5F, view.lineAdvance - 2}, foreground);
+    draw.addRectangle({point.x - 1, point.y + 1, 1.5F, view.lineAdvance - 2}, theme::focus);
   }
   draw.resetScissor();
   const auto last = view.lastScroll(text.size());
@@ -285,8 +285,8 @@ void drawTextBox(DrawList &draw, const FontAtlas &mono, Rectangle bounds,
     const float thumb = std::max(10.0F, track * fraction);
     const float y = bounds.y + 6 + (track - thumb) * static_cast<float>(first) /
                                        static_cast<float>(last);
-    draw.addRectangle({right(bounds) - 6, bounds.y + 6, 2, track}, border);
-    draw.addRectangle({right(bounds) - 6, y, 2, thumb}, muted);
+    draw.addRectangle({right(bounds) - 6, bounds.y + 6, 2, track}, sheetRule);
+    draw.addRectangle({right(bounds) - 6, y, 2, thumb}, secondaryInk);
   }
 }
 
@@ -295,14 +295,14 @@ void drawChallengePreview(DrawList &draw, const Assets &assets,
                           std::string_view payload, std::string_view status, StatusTone tone) {
   const auto dialog = layout.shareDialog();
   draw.addRectangle({0, 0, right(layout.body) + layout.body.x, layout.body.height},
-                    Color{0, 0, 0, 175});
-  draw.addBox(dialog, panel);
+                    scrim);
+  drawPopupFrame(draw, dialog, 0.06F);
   const float x = dialog.x + 20;
-  draw.addText(assets.ui, "Share challenge", {x, dialog.y + 18}, type::section);
+  draw.addText(assets.uiEmphasis, "Share challenge", {x, dialog.y + 18}, type::section, ink);
   draw.addText(assets.ui, "The ciphertext, crib, rings and selected hints are shared.",
-               {x, dialog.y + 49}, type::control, muted);
+               {x, dialog.y + 49}, type::control, secondaryInk);
   const Rectangle box{x, dialog.y + 77, dialog.width - 40, dialog.height - 144};
-  draw.addBox(box, well, border, 0.12F);
+  draw.addBox(box, field, sheetRule, 0.07F);
   const auto &mono = assets.mono;
   const float advance = mono.measure("W", type::caption).x;
   if (advance > 0) {
@@ -314,16 +314,16 @@ void drawChallengePreview(DrawList &draw, const Assets &assets,
       const auto newline = payload.find('\n');
       const auto count = std::min(newline, columns);
       const auto line = payload.substr(0, count);
-      draw.addText(mono, line, {box.x + 12, y}, type::caption);
+      draw.addText(mono, line, {box.x + 12, y}, type::caption, ink);
       payload.remove_prefix(line.size() + (count == newline ? 1 : 0));
       y += lineAdvance;
     }
   }
   const auto copy = layout.shareCopy();
   drawWrappedText(draw, assets.ui, {x, copy.y, copy.x - x - 10, copy.height},
-                  status, type::control, statusColor(tone));
-  drawButton(draw, assets.ui, copy, "Copy challenge", pointer, true, ButtonTone::Primary);
-  drawButton(draw, assets.ui, layout.shareClose(), "Close", pointer);
+                  status, type::control, statusInk(tone));
+  drawLightAction(draw, assets.uiEmphasis, copy, "Copy challenge", pointer, LightAction::Primary);
+  drawLightAction(draw, assets.ui, layout.shareClose(), "Close", pointer, LightAction::Outline);
 }
 
 } // namespace
@@ -1244,37 +1244,40 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
                          std::optional<Vector2> pointerPress) const {
   const auto layout = panelLayout(width, height);
   const auto &ui = assets.ui;
+  const auto &emphasis = assets.uiEmphasis;
   const auto &mono = assets.mono;
   const ControlPointer modalPointer{cursor, pointerPress};
   const ControlPointer controls =
       sharePreview_.empty() ? modalPointer : ControlPointer{};
   if (!open_) {
-    drawButton(draw, ui, layout.launcher, "Decipher", modalPointer);
+    drawLightAction(draw, ui, layout.launcher, "Decipher", modalPointer,
+                    LightAction::Outline);
     return;
   }
 
   draw.addRectangle(
       {0, 0, static_cast<float>(width), static_cast<float>(height)},
-      background);
-  const float titleY = assets.title.centeredLineTop(center(layout.back()).y - 3,
-                                                    type::title);
-  draw.addText(assets.title, "Decipher", {layout.body.x, titleY}, type::title);
-  drawButton(draw, ui, layout.back(), "Back to Workbench", controls);
-  draw.addLine({layout.body.x, 75}, {right(layout.body), 75}, 1, border);
-  drawButton(draw, ui, layout.knownTab(), "Known settings", controls, !running_,
-             selection(!searchMode_));
-  drawButton(draw, ui, layout.searchTab(), "Bombe search", controls, !running_,
-             selection(searchMode_));
+      canvas);
+  drawPageHeader(draw, assets, layout.body, "Decipher");
+  drawLightAction(draw, ui, layout.back(), "Back to Workbench", controls,
+                  LightAction::Outline);
+  drawLightAction(draw, searchMode_ ? ui : emphasis, layout.knownTab(), "Known settings", controls,
+                  LightAction::Quiet, !running_, !searchMode_);
+  drawLightAction(draw, searchMode_ ? emphasis : ui, layout.searchTab(), "Bombe search", controls,
+                  LightAction::Quiet, !running_, searchMode_);
   if (searchMode_) {
-    drawButton(draw, ui, layout.challenge(), "Try challenge", controls, !running_);
-    drawButton(draw, ui, layout.share(), "Preview share", controls, !running_);
-    drawButton(draw, ui, layout.import(), "Import challenge", controls, !running_);
+    drawLightAction(draw, ui, layout.challenge(), "Try challenge", controls,
+                    LightAction::Quiet, !running_);
+    drawLightAction(draw, ui, layout.share(), "Preview share", controls,
+                    LightAction::Quiet, !running_);
+    drawLightAction(draw, ui, layout.import(), "Import challenge", controls,
+                    LightAction::Quiet, !running_);
   }
-  draw.addBox(layout.form, panel);
-  draw.addBox(layout.results, panel);
-  drawButton(draw, ui, layout.useSettings(),
-             searchMode_ ? "Copy rings & leads" : "Use Workbench key", controls,
-             !running_);
+  draw.addBox(layout.form, sheet, sheetRule, 0.05F);
+  draw.addBox(layout.results, sheet, sheetRule, 0.05F);
+  drawLightAction(draw, ui, layout.useSettings(),
+                  searchMode_ ? "Copy rings & leads" : "Use Workbench key", controls,
+                  LightAction::Outline, !running_);
 
   const auto *match = selectedMatch();
 
@@ -1289,25 +1292,27 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
     const auto crib = cribHighlight(id);
     const auto first = static_cast<std::size_t>(
         view.scrollPosition(state.scroll, value.size(), state.caret, crib));
-    const bool over = fieldEnabled && checkCollisionPointRec(controls.cursor, bounds);
-    draw.addBox(bounds, well, over ? keyEdge : border, 0.15F);
+    const bool over = fieldEnabled && controls.over(bounds);
+    const float roundness = grouped ? 0.08F : 0.36F;
+    draw.addBox(bounds, id == Plaintext ? paper : theme::field,
+                over ? controlEdge : sheetRule, roundness);
     if (value.empty()) {
       draw.addText(grouped ? ui : mono, placeholder, {view.area.x, view.area.y},
-                   grouped ? type::control : view.size, muted);
+                   grouped ? type::control : view.size, secondaryInk);
     }
     const auto caret = focused && !showPlaceholder
                            ? std::optional<std::size_t>(state.caret) : std::nullopt;
     drawTextBox(draw, mono, bounds, view, value, first, caret, state.anchor,
-                crib, cribLength_, fieldEnabled ? foreground : muted);
+                crib, cribLength_, fieldEnabled ? ink : disabledInk);
     if (focused) {
-      draw.addFocusOutline(bounds);
+      draw.addFocusOutline(bounds, theme::focus);
     }
   };
 
   const auto field = [&](Field id, Rectangle bounds, std::string_view label,
                          std::string_view placeholder = {},
                          bool showPlaceholder = false) {
-    draw.addText(ui, label, {bounds.x, bounds.y - 22}, type::control);
+    draw.addText(ui, label, {bounds.x, bounds.y - 22}, type::control, ink);
     drawInput(id, bounds, placeholder, showPlaceholder);
   };
   field(Ciphertext, layout.ciphertext(), "Ciphertext", "Type or paste ciphertext");
@@ -1316,22 +1321,22 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
     field(SearchRings, layout.rings(true), "Rings (01-26, left to right)");
     field(Offset, layout.offset(), "Crib position", "Auto");
     for (std::size_t i = 0; i < rotorScopes.size(); ++i) {
-      drawButton(draw, ui, layout.scope(static_cast<int>(i)), rotorLabels[i],
-                 controls, !running_, selection(rotorScope_ == rotorScopes[i]));
+      drawLightAction(draw, ui, layout.scope(static_cast<int>(i)), rotorLabels[i],
+                      controls, LightAction::Outline, !running_, rotorScope_ == rotorScopes[i]);
     }
-    drawButton(draw, ui, layout.scope(3),
-               reflectorLabels[static_cast<std::size_t>(reflectorScope_)],
-               controls, !running_);
+    drawLightAction(draw, ui, layout.scope(3),
+                    reflectorLabels[static_cast<std::size_t>(reflectorScope_)],
+                    controls, LightAction::Outline, !running_);
     for (std::size_t i = 0; i < boardModes.size(); ++i) {
-      drawButton(draw, ui, layout.boardMode(static_cast<int>(i)), boardLabels[i],
-                 controls, !running_, selection(boardMode_ == boardModes[i]));
+      drawLightAction(draw, ui, layout.boardMode(static_cast<int>(i)), boardLabels[i],
+                      controls, LightAction::Outline, !running_, boardMode_ == boardModes[i]);
     }
     field(SearchLeads, layout.leads(true), "Plugboard pairs (AZ BY)",
           boardMode_ == PlugboardMode::Unknown ? "Enter known pairs" : "",
           boardMode_ == PlugboardMode::Unknown);
     draw.addText(ui, boardHelp[boardIndex(boardMode_)],
                  {layout.form.x + 16, bottom(layout.leads(true)) + 7},
-                 type::control, muted);
+                 type::control, secondaryInk);
   } else {
     field(Start, layout.start(), "Starting windows (3-5 letters)");
     field(Rings, layout.rings(false), "Rings (01-26, left to right)");
@@ -1342,25 +1347,27 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
     key.reflectorIndex = knownReflector_;
     draw.addText(ui, formatProfile(key),
                  {layout.form.x + 16, bottom(layout.leads(false)) + 14},
-                 type::control, muted);
+                 type::control, secondaryInk);
   }
-  drawButton(draw, ui, layout.run(), searchMode_ ? "Run search" : "Decipher",
-             controls, !running_, ButtonTone::Primary);
+  drawLightAction(draw, emphasis, layout.run(), searchMode_ ? "Run search" : "Decipher",
+                  controls, LightAction::Primary, !running_);
   if (searchMode_) {
-    drawButton(draw, ui, layout.pause(),
-               paused_ && running_ ? "Resume" : "Pause", controls, running_);
-    drawButton(draw, ui, layout.step(), "Step", controls,
-               !running_ || isPaused());
-    drawButton(draw, ui, layout.cancel(), "Cancel", controls, running_);
+    drawLightAction(draw, ui, layout.pause(),
+                    paused_ && running_ ? "Resume" : "Pause", controls,
+                    LightAction::Outline, running_);
+    drawLightAction(draw, ui, layout.step(), "Step", controls,
+                    LightAction::Outline, !running_ || isPaused());
+    drawLightAction(draw, ui, layout.cancel(), "Cancel", controls,
+                    LightAction::Quiet, running_);
   }
   const float resultX = layout.results.x + 16;
-  draw.addText(ui, searchMode_ ? "Bombe results" : "Plaintext", {resultX, 156},
-               type::section);
+  draw.addText(emphasis, searchMode_ ? "Bombe results" : "Plaintext", {resultX, 156},
+               type::section, ink);
   if (searchMode_) {
     drawWrappedText(draw, ui, {resultX, 177, layout.results.width - 32, 35},
-                    searchStatus_, type::control, foreground);
-    draw.addText(ui, submittedSetup_[0], {resultX, 212}, type::caption, foreground);
-    draw.addText(ui, submittedSetup_[1], {resultX, 229}, type::caption, muted);
+                    searchStatus_, type::control, ink);
+    draw.addText(ui, submittedSetup_[0], {resultX, 212}, type::caption, ink);
+    draw.addText(ui, submittedSetup_[1], {resultX, 229}, type::caption, secondaryInk);
     const float drumsRight = right(layout.results) - 20;
     const float drumsWidth = 230;
     const float drumsX = drumsRight - drumsWidth;
@@ -1370,10 +1377,10 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
     if (progress_.alignments > 0) {
       draw.addText(mono, std::to_string(progress_.viableAlignments) + "/" +
                              std::to_string(progress_.alignments) + " viable positions",
-                   {resultX, 248}, type::caption, muted);
+                   {resultX, 248}, type::caption, secondaryInk);
       draw.addText(mono, std::to_string(progress_.settingsChecked) + "/" +
                              std::to_string(progress_.totalSettings) + " settings",
-                   {resultX, 265}, type::caption, muted);
+                   {resultX, 265}, type::caption, secondaryInk);
       auto matches = std::to_string(candidates_.size()) +
                      (candidates_.size() == 1 ? " match" : " matches");
       if (progress_.work > progress_.settingsChecked) {
@@ -1381,18 +1388,18 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
                    " plug tests";
       }
       draw.addText(mono, matches, {resultX, 282}, type::caption,
-                   candidates_.empty() ? muted : amber);
+                   candidates_.empty() ? secondaryInk : amberInk);
     }
     const Rectangle meter{resultX, 302, drumsX - resultX - 14, 4};
-    draw.addRectangle(meter, border);
+    draw.addRectangle(meter, sheetRule);
     if (progress_.totalSettings > 0) {
       auto fill = meter;
       fill.width *= static_cast<float>(progress_.settingsChecked) /
                     static_cast<float>(progress_.totalSettings);
-      draw.addRectangle(fill, amber);
+      draw.addRectangle(fill, amberEdge);
     }
 
-    draw.addBox({drumsX, drumsY, drumsWidth, drumsHeight}, well, border, 0.12F);
+    draw.addBox({drumsX, drumsY, drumsWidth, drumsHeight}, chassis, chassisRule, 0.24F);
     std::array<int, rotorCount> models = progress_.rotors;
     std::array<int, rotorCount> starts{};
     auto reflector = progress_.reflector;
@@ -1422,62 +1429,57 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
     }
     draw.addCenteredText(ui, drumTitle,
                          {drumsX + drumsWidth * 0.5F, drumsY + 9},
-                         type::caption, muted);
-    const std::array<Color, 3> drumColors{
-        Color{60, 20, 25, 255},  // Red drum
-        Color{18, 32, 60, 255},  // Blue drum
-        Color{18, 50, 30, 255}   // Green drum
-    };
+                         type::caption, chassisMuted);
 
     for (int d = 0; d < 3; ++d) {
       const float dcx = drumsX + 38.0F + static_cast<float>(d) * 77.0F;
       const float dcy = drumsY + 32.0F;
       const float drumRadius = 15.0F;
 
-      draw.addCircle({dcx, dcy}, drumRadius + 2.0F, Color{175, 145, 65, 255});
-      draw.addCircle({dcx, dcy}, drumRadius + 0.5F, Color{85, 70, 30, 255});
-      draw.addCircle({dcx, dcy}, drumRadius - 1.0F, drumColors[d]);
+      draw.addCircle({dcx, dcy}, drumRadius + 1.0F, chassisRule);
+      draw.addCircle({dcx, dcy}, drumRadius, chassisWell);
 
       if (hasWindows) {
         const auto pos = starts[d];
-        draw.addCenteredGlyph(mono, indexToChar((pos + 25) % 26), {dcx, dcy - 10}, 9, muted);
-        draw.addCenteredGlyph(mono, indexToChar(pos), {dcx, dcy}, 14, amber);
-        draw.addCenteredGlyph(mono, indexToChar((pos + 1) % 26), {dcx, dcy + 10}, 9, muted);
+        draw.addCenteredGlyph(mono, indexToChar((pos + 25) % 26), {dcx, dcy - 10}, 9, chassisMuted);
+        draw.addCenteredGlyph(mono, indexToChar(pos), {dcx, dcy}, 14, amberFill);
+        draw.addCenteredGlyph(mono, indexToChar((pos + 1) % 26), {dcx, dcy + 10}, 9, chassisMuted);
       } else {
-        draw.addCenteredText(mono, "–", {dcx, dcy}, 14, muted);
+        draw.addCenteredText(mono, "–", {dcx, dcy}, 14, chassisMuted);
       }
       draw.addCenteredText(ui, enigma::rotorNames[models[d]], {dcx, drumsY + 57},
-                           type::caption, muted);
+                           type::caption, chassisMuted);
     }
   }
   if (match) {
-    drawButton(draw, ui, layout.previous(), "Previous", controls, selected_ > 0);
-    drawButton(draw, ui, layout.next(), "Next", controls,
-               selected_ + 1 < candidates_.size());
+    drawLightAction(draw, ui, layout.previous(), "Previous", controls,
+                    LightAction::Outline, selected_ > 0);
+    drawLightAction(draw, ui, layout.next(), "Next", controls,
+                    LightAction::Outline, selected_ + 1 < candidates_.size());
     const auto matchLabelX = (right(layout.previous()) + layout.next().x) * 0.5F;
     const auto matchLabel = "Crib match " + std::to_string(selected_ + 1) + " / " +
                             std::to_string(candidates_.size());
     draw.addCenteredText(ui, matchLabel,
-                         {matchLabelX, center(layout.previous()).y}, type::control);
+                         {matchLabelX, center(layout.previous()).y}, type::control, ink);
     const auto lines = describeKey(*match, submittedLeads_);
     constexpr std::array rows{346.0F, 367.0F, 387.0F, 407.0F, 426.0F};
     constexpr std::array sizes{type::body, type::control, type::control,
                                type::control, type::caption};
     for (std::size_t i = 0; i < lines.size(); ++i) {
       draw.addText(mono, lines[i], {resultX, rows[i]}, sizes[i],
-                   i == lines.size() - 1 ? muted : foreground);
+                   i == lines.size() - 1 ? secondaryInk : ink);
     }
   }
   if (searchMode_) {
     draw.addText(ui, "Plaintext preview", {resultX, layout.preview(true).y - 23},
-                 type::control, muted);
+                 type::control, secondaryInk);
   }
-  drawInput(Plaintext, layout.preview(searchMode_));
-  drawButton(draw, ui, layout.copy(), "Copy plaintext", controls,
-             !text(Plaintext).empty());
+  drawInput(Plaintext, layout.preview(searchMode_), "Plaintext will appear here");
+  drawLightAction(draw, emphasis, layout.copy(), "Copy plaintext", controls,
+                  LightAction::Primary, !text(Plaintext).empty());
   if (match) {
-    drawButton(draw, ui, layout.loadKey(), "Load key", controls);
-    drawButton(draw, ui, layout.copyKey(), "Copy key", controls);
+    drawLightAction(draw, ui, layout.loadKey(), "Load key", controls, LightAction::Outline);
+    drawLightAction(draw, ui, layout.copyKey(), "Copy key", controls, LightAction::Quiet);
   }
   const std::string_view shortcuts = searchMode_
       ? "Tab  Focus    ·    Ctrl+C  Copy    ·    Ctrl+V  Paste    ·    PgUp / PgDn  Scroll tape    ·    F6  Pause / resume    ·    F7  Step    ·    Esc  Back"
@@ -1485,7 +1487,7 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
   drawWrappedText(draw, ui, {layout.body.x, bottom(layout.results) + 4,
                             layout.body.width, 36},
                   actionStatus_.empty() ? shortcuts : std::string_view(actionStatus_),
-                  type::control, actionStatus_.empty() ? muted : statusColor(actionTone_));
+                  type::control, actionStatus_.empty() ? secondaryInk : statusInk(actionTone_));
   if (!sharePreview_.empty()) {
     drawChallengePreview(draw, assets, layout, modalPointer, sharePreview_,
                          shareStatus_, shareTone_);
@@ -1494,7 +1496,7 @@ void DecipherPanel::draw(DrawList &draw, const Assets &assets, Vector2 cursor,
   if (activeButton >= 0) {
     const auto targets = focusTargets(width, height);
     if (const auto *target = findFocus(targets, activeButton)) {
-      draw.addFocusOutline(target->bounds);
+      draw.addFocusOutline(target->bounds, theme::focus);
     }
   }
 }

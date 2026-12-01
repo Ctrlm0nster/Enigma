@@ -1,6 +1,7 @@
 #include "VulkanRenderer.hpp"
 #include "BuiltinShaders.hpp"
 #include "RuntimePaths.hpp"
+#include "Theme.hpp"
 
 #include <algorithm>
 #include <array>
@@ -107,13 +108,14 @@ VulkanRenderer::VulkanRenderer() = default;
 
 VulkanRenderer::~VulkanRenderer() { shutdown(); }
 
-bool VulkanRenderer::init(GLFWwindow *window, bool enableValidation) {
+bool VulkanRenderer::init(GLFWwindow *window, bool enableValidation,
+                          PresentFences presentFences) {
   window_ = window;
   if (!window_) {
     return false;
   }
 
-  if (!createInstance(enableValidation)) {
+  if (!createInstance(enableValidation, presentFences)) {
     return false;
   }
 
@@ -297,12 +299,14 @@ void VulkanRenderer::shutdown() {
   frameIndex_ = 0;
   nextGeneration_ = 1;
   retireBefore_ = 0;
+  presentedFrames_ = 0;
   presentFenceExtension_ = nullptr;
   surfaceMaintenanceKHR_ = false;
   surfaceMaintenanceEXT_ = false;
 }
 
-bool VulkanRenderer::createInstance(bool enableValidation) {
+bool VulkanRenderer::createInstance(bool enableValidation,
+                                    PresentFences presentFences) {
   uint32_t loaderVersion = VK_API_VERSION_1_0;
   auto pfnEnumerateInstanceVersion =
       reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
@@ -335,7 +339,8 @@ bool VulkanRenderer::createInstance(bool enableValidation) {
   };
 
   uint32_t extensionCount = 0;
-  if (vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
+  if (presentFences == PresentFences::Auto &&
+      vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
                                              nullptr) == VK_SUCCESS) {
     std::vector<VkExtensionProperties> available(extensionCount);
     if (vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount,
@@ -1693,7 +1698,7 @@ bool VulkanRenderer::beginFrame(int fbWidth, int fbHeight) {
   colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
-  const auto bg = colorToLinear(background);
+  const auto bg = colorToLinear(theme::canvas);
   colorAttachment.clearValue.color.float32[0] = bg[0];
   colorAttachment.clearValue.color.float32[1] = bg[1];
   colorAttachment.clearValue.color.float32[2] = bg[2];
@@ -1909,6 +1914,9 @@ bool VulkanRenderer::endFrame() {
 
   VkResult presentRes = vkQueuePresentKHR(presentQueue_, &presentInfo);
   const bool presented = presentRes == VK_SUCCESS || presentRes == VK_SUBOPTIMAL_KHR;
+  if (presented) {
+    ++presentedFrames_;
+  }
   if (presented || presentRes == VK_ERROR_OUT_OF_DATE_KHR ||
       presentRes == VK_ERROR_SURFACE_LOST_KHR) {
     swapchain_.presentQueued = true;

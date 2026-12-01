@@ -1,8 +1,11 @@
 #include "ImageDecoder.hpp"
 
+#include <array>
 #include <csetjmp>
 #include <cstdio>
+#include <fstream>
 #include <jpeglib.h>
+#include <utility>
 
 namespace workbench {
 namespace {
@@ -84,6 +87,36 @@ DecodedImage decodeJpeg(const std::string &path) {
   jpeg_destroy_decompress(&cinfo);
   std::fclose(file);
 
+  return {width, height, std::move(rgba), true};
+}
+
+DecodedImage decodeTgaSprite(const std::string &path) {
+  std::ifstream file(path, std::ios::binary);
+  std::array<unsigned char, 18> header{};
+  if (!file.read(reinterpret_cast<char *>(header.data()), header.size()) ||
+      header[1] != 0 || header[2] != 2 || header[16] != 32 || header[17] != 0x28) {
+    return {};
+  }
+
+  constexpr int byteBase = 256;
+  const int width = header[12] + byteBase * header[13];
+  const int height = header[14] + byteBase * header[15];
+  constexpr int maxSpriteDimension = 512;
+  if (width == 0 || height == 0 || width > maxSpriteDimension ||
+      height > maxSpriteDimension) {
+    return {};
+  }
+
+  file.ignore(header[0]);
+  std::vector<uint8_t> rgba(static_cast<std::size_t>(width * height * 4));
+  if (!file.read(reinterpret_cast<char *>(rgba.data()),
+                 static_cast<std::streamsize>(rgba.size()))) {
+    return {};
+  }
+  // True-color TGA stores its pixels in BGRA order.
+  for (std::size_t i = 0; i < rgba.size(); i += 4) {
+    std::swap(rgba[i], rgba[i + 2]);
+  }
   return {width, height, std::move(rgba), true};
 }
 

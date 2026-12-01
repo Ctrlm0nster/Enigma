@@ -7,6 +7,7 @@
 
 #include "FontAtlas.hpp"
 #include "Geometry.hpp"
+#include "Theme.hpp"
 
 #include <numbers>
 #include <vector>
@@ -43,9 +44,9 @@ public:
   void addRectangle(Rectangle bounds, Color color);
   void addRectangleRounded(Rectangle bounds, float roundness, int segments,
                            Color color);
-  void addBox(Rectangle bounds, Color fill, Color edge = border,
+  void addBox(Rectangle bounds, Color fill, Color edge = theme::sheetRule,
               float roundness = 0.07F);
-  void addFocusOutline(Rectangle bounds);
+  void addFocusOutline(Rectangle bounds, Color color = theme::focus);
   void addLine(Vector2 start, Vector2 end, float thickness, Color color);
   void addCircle(Vector2 center, float radius, Color color, int segments = 32);
   void addBloomDisc(Vector2 center, float innerRadius, float outerRadius,
@@ -55,11 +56,11 @@ public:
   void addTexturedQuad(uint32_t textureId, Rectangle src, Rectangle dst,
                        Color tint, Vector2 texSize);
   void addText(const FontAtlas &font, std::string_view text, Vector2 origin,
-               float size, Color color = foreground, float spacing = 0.0F);
+               float size, Color color = theme::ink, float spacing = 0.0F);
   void addCenteredText(const FontAtlas &font, std::string_view text,
-                       Vector2 point, float size, Color color = foreground);
+                       Vector2 point, float size, Color color = theme::ink);
   void addCenteredGlyph(const FontAtlas &font, uint32_t codepoint,
-                        Vector2 center, float size, Color color = foreground);
+                        Vector2 center, float size, Color color = theme::ink);
 
   const std::vector<Vertex> &vertices() const { return vertices_; }
   const std::vector<uint32_t> &indices() const { return indices_; }

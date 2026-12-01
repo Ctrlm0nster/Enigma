@@ -12,7 +12,7 @@
 
 @htmlonly
 <figure class="workbench-preview">
-<img src="workbench.png" width="1320" height="840" alt="Enigma Workbench with five rotors, a separate lampboard and keyboard, and a full-width signal path below the controls" />
+<img src="workbench.png" width="1320" height="840" alt="Enigma Workbench with a continuous machine deck, populated paper tape, five rotors, ten plugboard leads, and a full-width signal trace" />
 <figcaption>The signal path follows the last keypress through five rotors to the amber output lamp.</figcaption>
 </figure>
 @endhtmlonly

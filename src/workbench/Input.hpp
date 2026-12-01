@@ -5,8 +5,10 @@
 
 #pragma once
 
+#include "EnigmaSettings.hpp"
 #include "Geometry.hpp"
 
+#include <array>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -51,15 +53,21 @@ struct ModelPicker {
 struct InterfaceState {
   Status status;
   bool photoOpen = false;
+  bool helpOpen = false;
   bool presetsOpen = false;
+  bool workbenchMenuOpen = false;
   std::optional<ModelPicker> modelPicker;
   std::optional<char> pressedKey;
+  std::array<bool, enigma::maximumRotorCount> steppedRotors{};
   std::optional<Vector2> pointerPress;
   int focusedControl = -1;
   int focusedModal = -1;
   bool clearSavedSessionRequested = false;
 
-  bool hasOverlay() const { return photoOpen || presetsOpen || modelPicker.has_value(); }
+  bool hasOverlay() const {
+    return photoOpen || helpOpen || presetsOpen || workbenchMenuOpen ||
+           modelPicker.has_value();
+  }
 };
 
 enum class EventType {

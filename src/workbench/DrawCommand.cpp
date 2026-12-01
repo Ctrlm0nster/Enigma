@@ -181,8 +181,7 @@ void DrawList::addBox(Rectangle bounds, Color fill, Color edge,
   addRectangleRounded(insetBy(bounds, 1), roundness, 8, fill);
 }
 
-void DrawList::addFocusOutline(Rectangle bounds) {
-  constexpr Color focusColor{155, 211, 255, 255};
+void DrawList::addFocusOutline(Rectangle bounds, Color focusColor) {
   constexpr float stroke = 1.5F;
   const auto box = insetBy(bounds, -2.0F);
   addRectangle({box.x, box.y, box.width, stroke}, focusColor);

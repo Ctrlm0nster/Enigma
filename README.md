@@ -1,4 +1,4 @@
-# Enigma Workbench
+<h1><img src="assets/enigma-logo-readme.png" alt="Enigma Workbench" width="286" height="104"></h1>
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=c%2B%2B)](CMakeLists.txt)
