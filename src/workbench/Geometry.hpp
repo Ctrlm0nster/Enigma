@@ -49,35 +49,9 @@ struct Color {
   constexpr bool operator==(const Color &) const = default;
 };
 
-// Workbench palette colors
-inline constexpr Color background{17, 19, 22, 255};
-inline constexpr Color panel{26, 29, 33, 255};
-inline constexpr Color well{16, 18, 21, 255};
-inline constexpr Color raised{37, 41, 47, 255};
-inline constexpr Color hoverFill{50, 56, 65, 255};
-inline constexpr Color border{57, 63, 72, 255};
-inline constexpr Color keyEdge{82, 89, 99, 255};
-inline constexpr Color shadow{11, 13, 15, 255};
-inline constexpr Color foreground{247, 245, 238, 255};
-inline constexpr Color muted{183, 189, 197, 255};
-inline constexpr Color amber{255, 194, 109, 255};
-inline constexpr Color amberHover{255, 213, 156, 255};
-inline constexpr Color amberLow{64, 47, 30, 255};
-inline constexpr Color amberWell{34, 28, 23, 255};
-inline constexpr Color wireLit{201, 150, 83, 255};
-inline constexpr Color wireIdle{110, 117, 127, 255};
 inline constexpr Color white{255, 255, 255, 255};
 
 enum class StatusTone { Info, Success, Error };
-
-inline constexpr Color statusColor(StatusTone tone) {
-  switch (tone) {
-  case StatusTone::Info: return muted;
-  case StatusTone::Success: return foreground;
-  case StatusTone::Error: return amber;
-  }
-  return foreground;
-}
 
 inline constexpr float right(Rectangle box) { return box.x + box.width; }
 inline constexpr float bottom(Rectangle box) { return box.y + box.height; }

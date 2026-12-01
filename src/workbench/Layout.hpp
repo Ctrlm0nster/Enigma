@@ -20,6 +20,18 @@ inline constexpr int minimumHeight = 720;   ///< Minimum supported window height
 inline constexpr int defaultWidth = 1320;   ///< Initial logical window width.
 inline constexpr int defaultHeight = 840;   ///< Initial logical window height.
 
+/** Maps GLFW window coordinates to the design space shared by input and drawing. */
+struct UiViewport {
+  int windowWidth;
+  int windowHeight;
+  int width;
+  int height;
+
+  Vector2 toLayout(Vector2 point) const;
+};
+
+UiViewport makeUiViewport(int windowWidth, int windowHeight);
+
 inline constexpr float keyboardKeyRadius(Rectangle key) {
   return key.width * 0.44F;
 }
@@ -59,20 +71,24 @@ struct Layout {
   int screenWidth{0};       ///< Logical window width.
   int screenHeight{0};      ///< Logical window height.
   Rectangle content;        ///< Centered main content area.
-  Rectangle message;        ///< Tape display card.
-  Rectangle signal;         ///< Electrical signal trace card.
-  Rectangle lampboard;      ///< Dedicated 26-bulb incandescent lampboard card.
-  Rectangle keyboard;       ///< Typewriter keyboard card.
-  Rectangle machine;        ///< Bounds of the settings column.
+  Rectangle message;        ///< Paper tape display below the machine deck.
+  Rectangle signal;         ///< Electrical signal trace below the tape.
+  Rectangle lampboard;      ///< Lampboard region within the machine deck.
+  Rectangle keyboard;       ///< Keyboard region within the machine deck.
+  Rectangle machine;        ///< Continuous machine deck containing all controls.
   Rectangle rotors;         ///< Rotor settings panel.
   Rectangle plugboard;      ///< Plugboard panel.
-  Rectangle photo;          ///< Museum photo preview box.
   Rectangle openPhoto;      ///< Open photo modal button.
   Rectangle soundToggle;    ///< Audio mute/unmute toggle button.
   Rectangle presetsButton;  ///< WWII Tagesschlüssel presets button.
+  Rectangle workbenchMenuButton; ///< Opens Workbench utilities and help.
+  Rectangle workbenchMenu;  ///< Workbench utility menu bounds.
+  Rectangle keyboardHelp;   ///< Opens keyboard and control help.
   Rectangle reflectorButton; ///< Interactive reflector selector button.
   Rectangle photoViewer;    ///< Full photo modal window.
   Rectangle closePhoto;     ///< Close photo modal button.
+  Rectangle helpViewer;     ///< Keyboard help modal window.
+  Rectangle closeHelp;      ///< Close keyboard help modal button.
   Rectangle createChallenge; ///< Opens a challenge from the message.
   Rectangle paste;          ///< Paste clipboard button.
   Rectangle copy;           ///< Copy ciphertext button.
@@ -91,6 +107,7 @@ struct Layout {
   float plugRadius;     ///< Radius for plugboard socket circles.
 
   Rectangle presetRow(std::size_t index) const;
+  Rectangle utilityRow(std::size_t index) const;
   ModelMenuLayout modelMenu(Rectangle opener, std::size_t choices) const;
 };
 

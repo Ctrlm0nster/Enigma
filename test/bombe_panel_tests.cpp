@@ -19,10 +19,23 @@
 
 namespace {
 
+workbench::Vector2 launcherPoint(int width, int height,
+                                 const workbench::Session &session) {
+  const auto layout = workbench::makeLayout(width, height, session.rotorCount());
+  return center(workbench::decipherLauncher(layout.content));
+}
+
+workbench::Vector2 backPoint(int width, int height,
+                             const workbench::Session &session) {
+  const auto layout = workbench::makeLayout(width, height, session.rotorCount());
+  const auto launcher = workbench::decipherLauncher(layout.content);
+  return {right(layout.content) - 82.0F, center(launcher).y};
+}
+
 const workbench::FontAtlas &editorFont() {
   static const auto font = [] {
     workbench::FontAtlas atlas;
-    REQUIRE(atlas.load("assets/JetBrainsMono-Medium.ttf", 44));
+    REQUIRE(atlas.load(std::string("assets/") + workbench::type::monoFace, 44));
     return atlas;
   }();
   return font;
@@ -60,6 +73,16 @@ struct PanelInput {
   void click(float x, float y, int action = GLFW_PRESS) {
     send({.type = workbench::EventType::MouseButton, .action = action,
           .button = GLFW_MOUSE_BUTTON_LEFT, .cursor = {x, y}});
+  }
+
+  void clickLauncher() {
+    const auto point = launcherPoint(width, height, session);
+    click(point.x, point.y);
+  }
+
+  void clickBack() {
+    const auto point = backPoint(width, height, session);
+    click(point.x, point.y);
   }
 
   void key(int code, int mods = 0) {
@@ -140,22 +163,25 @@ TEST_CASE("Pointer feedback follows controls across resize and modal transitions
           "[workbench][input]") {
   using namespace workbench;
   KeyboardApp app;
+  app.click(center(app.layout.workbenchMenuButton));
+  REQUIRE(app.state.workbenchMenuOpen);
   const auto sound = center(app.layout.soundToggle);
   app.click(sound);
   CHECK(app.state.pointerPress == sound);
-  CHECK(controlColors(app.layout.soundToggle, {sound, app.state.pointerPress},
-                      true, ButtonTone::Normal).fill == well);
+  CHECK((controlColors(app.layout.soundToggle, {sound, app.state.pointerPress},
+                       true, LightAction::Quiet).fill == theme::controlPressed));
   const auto photo = center(app.layout.openPhoto);
   app.send({.type = EventType::CursorPos, .cursor = photo});
-  CHECK(controlColors(app.layout.openPhoto, {photo, app.state.pointerPress},
-                      true, ButtonTone::Normal).fill == hoverFill);
+  CHECK((controlColors(app.layout.openPhoto, {photo, app.state.pointerPress},
+                       true, LightAction::Quiet).fill == theme::controlHover));
   app.send({.type = EventType::MouseButton, .action = GLFW_RELEASE,
             .button = GLFW_MOUSE_BUTTON_LEFT, .cursor = photo});
   CHECK_FALSE(app.state.pointerPress);
 
-  app.click(sound);
   app.send({.type = EventType::WindowResize, .width = 1320, .height = 840});
   CHECK_FALSE(app.state.pointerPress);
+  app.key(GLFW_KEY_ESCAPE);
+  CHECK_FALSE(app.state.workbenchMenuOpen);
 
   app.click(center(app.layout.presetsButton));
   REQUIRE(app.state.presetsOpen);
@@ -218,7 +244,8 @@ TEST_CASE(
           .mods = mods});
   };
 
-  click(807, 45);
+  const auto launcher = launcherPoint(minimumWidth, minimumHeight, session);
+  click(launcher.x, launcher.y);
   REQUIRE(panel.isOpen());
   key(GLFW_KEY_V, GLFW_MOD_CONTROL);
   key(GLFW_KEY_ENTER);
@@ -272,7 +299,7 @@ TEST_CASE(
   REQUIRE(session.paste("NORTHATLANTIC") == 13);
   const auto m4Ciphertext = session.output();
   clipboard = m4Ciphertext;
-  click(807, 45);
+  click(launcher.x, launcher.y);
   click(90, 105);
   key(GLFW_KEY_A, GLFW_MOD_CONTROL);
   key(GLFW_KEY_V, GLFW_MOD_CONTROL);
@@ -312,7 +339,8 @@ TEST_CASE("Bombe challenges can be stepped, cancelled, and solved",
     REQUIRE(condition());
   };
 
-  click(807, 43);
+  const auto launcher = launcherPoint(minimumWidth, minimumHeight, session);
+  click(launcher.x, launcher.y);
   click(220, 104);
   SECTION("Clicking the pairs field in Unknown mode fixes the entered pair") {
     session.clearPlugboard();
@@ -453,7 +481,8 @@ TEST_CASE("Workbench challenges preview, copy and import without changing either
   CHECK(sender.output() == ciphertext);
   CHECK(bombe::formatStarts(sender.settings()) == "MCK");
 
-  click(reader, receiver, {807, 43});
+  const auto readerLauncher = launcherPoint(minimumWidth, minimumHeight, receiver);
+  click(reader, receiver, readerLauncher);
   click(reader, receiver, {220, 104});
   click(reader, receiver, {707, 104});
   clipboard = payload + "\nCrib=WRONG";
@@ -475,7 +504,7 @@ TEST_CASE("The Bombe walkthrough solves and replays its puzzle in Workbench",
           "[bombe][workbench]") {
   using namespace bombe_walkthrough;
   PanelInput input;
-  input.click(807, 43);
+  input.clickLauncher();
   input.click(220, 104);
   input.click(90, 468);
   input.click(410, 505);
@@ -522,7 +551,7 @@ TEST_CASE("The Bombe walkthrough solves and replays its puzzle in Workbench",
   CHECK(input.clipboard.find("Supplied leads AZ\nInferred leads BY CR\n") != std::string::npos);
 
   input.click(735, 635);
-  input.click(972, 43);
+  input.clickBack();
   REQUIRE_FALSE(input.panel.isOpen());
   REQUIRE(input.session.paste(ciphertext) == ciphertext.size());
   CHECK(input.session.output() == plaintext);
@@ -535,7 +564,7 @@ TEST_CASE("Selecting and copying a Bombe key survives more matches arriving",
                                           bombe::PlugboardMode::Known, "");
   REQUIRE(input.session.paste(request.ciphertext) == 5);
   const auto originalOutput = input.session.output();
-  input.click(807, 43);
+  input.clickLauncher();
   input.click(220, 104);
   input.clipboard = bombe::encodeChallenge(request);
   input.click(707, 104);
@@ -589,7 +618,7 @@ TEST_CASE("Decipher edits normalized text and selects through wrapped tape posit
           "[bombe][workbench]") {
   using namespace workbench;
   PanelInput input;
-  input.click(807, 43);
+  input.clickLauncher();
   input.clipboard = "aB c.dEf";
   input.key(GLFW_KEY_C, GLFW_MOD_CONTROL);
   CHECK(input.clipboard == "aB c.dEf");
@@ -676,7 +705,7 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   KeyboardApp app;
   app.type("abc");
   REQUIRE(app.session.input() == "ABC");
-  app.tab(2);
+  app.tab();
   REQUIRE(app.focus() == app.layout.presetsButton);
   app.key(GLFW_KEY_ENTER);
   REQUIRE(app.state.presetsOpen);
@@ -693,6 +722,10 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   CHECK(app.session.input() == "ABC");
 
   app.tab(2);
+  REQUIRE((app.focus() == app.layout.workbenchMenuButton));
+  app.key(GLFW_KEY_SPACE);
+  REQUIRE(app.state.workbenchMenuOpen);
+  app.tab();
   REQUIRE(app.focus() == app.layout.openPhoto);
   app.key(GLFW_KEY_SPACE);
   REQUIRE(app.state.photoOpen);
@@ -703,7 +736,18 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   app.key(GLFW_KEY_ESCAPE);
   CHECK_FALSE(app.state.photoOpen);
   CHECK_FALSE(app.shouldClose);
-  CHECK(app.focus() == app.layout.openPhoto);
+  CHECK((app.focus() == app.layout.workbenchMenuButton));
+
+  app.key(GLFW_KEY_SPACE);
+  REQUIRE(app.state.workbenchMenuOpen);
+  app.tab(2);
+  REQUIRE((app.focus() == app.layout.keyboardHelp));
+  app.key(GLFW_KEY_ENTER);
+  REQUIRE(app.state.helpOpen);
+  CHECK((app.focus() == app.layout.closeHelp));
+  app.key(GLFW_KEY_ESCAPE);
+  CHECK_FALSE(app.state.helpOpen);
+  CHECK((app.focus() == app.layout.workbenchMenuButton));
 
   app.tabTo(app.layout.reflectorButton);
   app.key(GLFW_KEY_RIGHT);
@@ -718,12 +762,14 @@ TEST_CASE("Workbench keyboard focus reaches controls and returns from dialogs",
   REQUIRE(app.session.rotorCount() == 4);
   app.tabTo(app.layout.reflectorButton);
   app.key(GLFW_KEY_DOWN);
+  REQUIRE(app.focus() == app.layout.rotorRows[0].modelButton);
+  app.key(GLFW_KEY_RIGHT);
   REQUIRE(app.focus() == app.layout.rotorRows[0].start.decrease);
   const auto start = app.session.startAt(0);
   app.key(GLFW_KEY_SPACE);
   CHECK(app.session.startAt(0) == (start + 25) % 26);
   app.key(GLFW_KEY_LEFT);
-  REQUIRE(app.focus() == app.layout.rotorRows[0].modelButton);
+  REQUIRE((app.focus() == app.layout.rotorRows[0].modelButton));
   const auto model = app.session.rotorTypeAt(0);
   app.key(GLFW_KEY_ENTER);
   REQUIRE(app.state.modelPicker);
@@ -872,7 +918,7 @@ TEST_CASE("Keyboard-only Bombe search browses matches and restores the Workbench
   app.key(GLFW_KEY_V, GLFW_MOD_CONTROL);
   REQUIRE(app.session.input() == ciphertext);
   const auto encrypted = app.session.output();
-  app.tab(3);
+  app.tab(2);
   app.key(GLFW_KEY_ENTER);
   REQUIRE(app.panel.isOpen());
   app.tab(2, GLFW_MOD_SHIFT);

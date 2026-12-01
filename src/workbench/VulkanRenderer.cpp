@@ -1,6 +1,7 @@
 #include "VulkanRenderer.hpp"
 #include "BuiltinShaders.hpp"
 #include "RuntimePaths.hpp"
+#include "Theme.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1697,7 +1698,7 @@ bool VulkanRenderer::beginFrame(int fbWidth, int fbHeight) {
   colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
-  const auto bg = colorToLinear(background);
+  const auto bg = colorToLinear(theme::canvas);
   colorAttachment.clearValue.color.float32[0] = bg[0];
   colorAttachment.clearValue.color.float32[1] = bg[1];
   colorAttachment.clearValue.color.float32[2] = bg[2];

@@ -30,7 +30,7 @@ std::string resolveAssetDirectory() {
 
   for (const auto &cand : candidates) {
     std::error_code error;
-    if (fs::is_regular_file(cand / "InstrumentSerif-Regular.ttf", error)) {
+    if (fs::is_regular_file(cand / type::titleFace, error)) {
       return cand.string();
     }
   }
@@ -38,6 +38,25 @@ std::string resolveAssetDirectory() {
 }
 
 namespace {
+
+using namespace theme;
+
+constexpr float headingSize = 17;
+
+void drawSurface(const ImageTexture &texture, Rectangle bounds, Color tint,
+                 DrawList &drawList) {
+  if (texture.id == 0) {
+    return;
+  }
+  const float scale = std::max(bounds.width / texture.size.x,
+                               bounds.height / texture.size.y);
+  const float width = bounds.width / scale;
+  const float height = bounds.height / scale;
+  drawList.addTexturedQuad(texture.id,
+                          {(texture.size.x - width) * 0.5F,
+                           (texture.size.y - height) * 0.5F, width, height},
+                          bounds, tint, texture.size);
+}
 
 void rightText(const FontAtlas &font, std::string_view value, float edge,
                float centerY, float size, Color color, DrawList &drawList) {
@@ -61,7 +80,7 @@ std::string grouped(std::string_view message) {
 
 void writeTape(const FontAtlas &mono, std::string_view message, Rectangle area,
                Color color, DrawList &drawList) {
-  constexpr float size = 22;
+  constexpr float size = 18;
   constexpr std::size_t groupSize = 5;
   const float advance = mono.measure("M", size).x;
   if (message.empty() || advance <= 0.0F || area.width <= 0.0F) {
@@ -69,7 +88,7 @@ void writeTape(const FontAtlas &mono, std::string_view message, Rectangle area,
   }
   const auto perLine = std::max(
       std::size_t{1}, static_cast<std::size_t>((area.width + advance) / (6 * advance)));
-  const float lineSpacing = std::max(28.0F, mono.lineAdvance(size));
+  const float lineSpacing = std::max(22.0F, mono.lineAdvance(size));
   const auto rows = 1 + static_cast<std::size_t>(
       std::max(0.0F, (area.height - size) / lineSpacing));
   const auto groupCount = (message.size() + groupSize - 1) / groupSize;
@@ -113,49 +132,52 @@ const char *reflectorName(const Session &session) {
 void readout(const Assets &assets, Rectangle bounds, const std::string &label,
              const std::string &message, bool cipher, DrawList &drawList) {
   constexpr float captionWidth = 112;
-  drawList.addBox(bounds, cipher ? amberWell : well,
-                  cipher ? amberLow : border, 0.13F);
-  const float divider = bounds.x + captionWidth;
-  drawList.addLine({divider, bounds.y + 14}, {divider, bottom(bounds) - 14}, 1,
-                   cipher ? amberLow : border);
-
+  if (cipher) {
+    drawList.addRectangleRounded(bounds, 0.29F, 8, paper);
+    drawSurface(assets.tapePaper, insetBy(bounds, 4), Color{249, 249, 247, 29},
+                drawList);
+  }
   const float labelY = assets.ui.centeredLineTop(center(bounds).y, type::control);
-  drawList.addText(assets.ui, label, {bounds.x + 16, labelY}, type::control,
-                   cipher ? amber : muted);
+  drawList.addText(assets.ui, label, {bounds.x + 12, labelY}, type::control,
+                   secondaryInk);
 
-  const Rectangle display{divider + 16, bounds.y,
-                          bounds.width - captionWidth - 32, bounds.height};
+  const Rectangle display{bounds.x + captionWidth, bounds.y,
+                          bounds.width - captionWidth - 12, bounds.height};
   if (!message.empty()) {
-    writeTape(assets.mono, message, display, cipher ? amber : foreground,
-              drawList);
+    writeTape(assets.mono, message, display, ink, drawList);
   } else {
-    const float phY = assets.ui.centeredLineTop(center(bounds).y, type::body);
-    drawList.addText(assets.ui,
-                     cipher ? "Awaiting input" : "Type or paste a message",
-                     {display.x, phY}, type::body, muted);
+    const float phY = assets.ui.centeredLineTop(center(bounds).y, type::control);
+    drawList.addText(assets.ui, cipher ? "—" : "Type or paste a message",
+                     {display.x, phY}, type::control, secondaryInk);
   }
 }
 
 void drawMessage(const Session &session, const Layout &layout,
                  const Assets &assets, ControlPointer pointer, DrawList &drawList) {
   const auto &bounds = layout.message;
-  drawList.addBox(bounds, panel);
-  const float headingY = assets.ui.centeredLineTop(center(layout.paste).y,
-                                                    type::section);
-  drawList.addText(assets.ui, "Message", {bounds.x + 18, headingY},
-                   type::section);
-  drawButton(drawList, assets.ui, layout.createChallenge, "Create challenge",
-             pointer, session.input().size() >= 2);
-  drawButton(drawList, assets.ui, layout.paste, "Paste", pointer,
-             session.input().size() < messageLimit);
-  drawButton(drawList, assets.ui, layout.clear, "Clear", pointer,
-             !session.input().empty());
-  drawButton(drawList, assets.ui, layout.copy, "Copy ciphertext", pointer,
-             !session.output().empty());
+  drawList.addBox(bounds, sheet, sheetRule, 0.22F);
+  const float headerCenter = center(layout.paste).y;
+  const float headingX = bounds.x + 24;
+  const float headingY = assets.uiEmphasis.centeredLineTop(headerCenter, headingSize);
+  drawList.addText(assets.uiEmphasis, "Message", {headingX, headingY}, headingSize, ink);
+  const std::string count = std::to_string(session.input().size()) + " / " +
+                            std::to_string(messageLimit) + " letters";
+  const float countX = headingX + assets.uiEmphasis.measure("Message", headingSize).x + 16;
+  drawList.addText(assets.mono, count,
+                   {countX, assets.mono.centeredLineTop(headerCenter, type::caption)},
+                   type::caption, secondaryInk);
+  drawLightAction(drawList, assets.ui, layout.createChallenge, "Create challenge",
+                  pointer, LightAction::Outline, session.input().size() >= 2);
+  drawLightAction(drawList, assets.ui, layout.paste, "Paste", pointer,
+                  LightAction::Quiet, session.input().size() < messageLimit);
+  drawLightAction(drawList, assets.ui, layout.clear, "Clear", pointer,
+                  LightAction::Quiet, !session.input().empty());
+  drawLightAction(drawList, assets.uiEmphasis, layout.copy, "Copy ciphertext", pointer,
+                  LightAction::Primary, !session.output().empty());
 
-  const float tapeHeight = (bounds.height - 70) * 0.5F;
-  const Rectangle plain{bounds.x + 16, bounds.y + 48, bounds.width - 32, tapeHeight};
-  const Rectangle cipher{plain.x, bottom(plain) + 7, plain.width, plain.height};
+  const float tapeHeight = (bounds.height - 50) * 0.5F;
+  const Rectangle plain{bounds.x + 12, bounds.y + 40, bounds.width - 24, tapeHeight};
+  const Rectangle cipher{plain.x, bottom(plain), plain.width, tapeHeight};
   readout(assets, plain, "Plaintext", session.input(), false, drawList);
   readout(assets, cipher, "Ciphertext", session.output(), true, drawList);
 }
@@ -164,104 +186,52 @@ void drawKey(Rectangle bounds, char letter, const Assets &assets, bool pressed,
              bool over, DrawList &drawList) {
   Vector2 keyCenter = center(bounds);
   const float radius = keyboardKeyRadius(bounds);
-
   if (pressed) {
-    keyCenter.y += 3.0F;
-    drawList.addCircle({keyCenter.x, keyCenter.y + 2.0F}, radius, Color{5, 6, 8, 200});
-    drawList.addCircle(keyCenter, radius, amberLow);
-    drawList.addCircle(keyCenter, radius - 1.5F, Color{75, 78, 85, 255});
-    drawList.addCircle(keyCenter, radius - 3.0F, Color{22, 24, 28, 255});
-    drawList.addCenteredGlyph(assets.mono, letter, keyCenter,
-                             radius * 1.30F, amber);
-  } else {
-    drawList.addCircle({keyCenter.x, keyCenter.y + 5.0F}, radius + 0.5F, Color{6, 7, 9, 160});
-    drawList.addCircle(keyCenter, radius, over ? muted : keyEdge);
-    drawList.addCircle(keyCenter, radius - 1.5F, raised);
-    drawList.addCircle(keyCenter, radius - 3.0F, over ? Color{38, 41, 47, 255} : Color{25, 27, 31, 255});
-    drawList.addCircle(keyCenter, radius - 5.0F, over ? hoverFill : raised);
-    drawList.addCenteredGlyph(assets.mono, letter, keyCenter,
-                             radius * 1.30F, over ? amber : foreground);
+    keyCenter.y += 2.0F;
   }
+  drawList.addCircle({keyCenter.x, keyCenter.y + (pressed ? 1.0F : 3.0F)},
+                     radius, Color{16, 21, 20});
+  drawList.addCircle(keyCenter, radius, over ? Color{142, 159, 150} : Color{89, 104, 98});
+  const Color face = pressed ? Color{31, 53, 45}
+                             : over ? chassisHover : Color{48, 60, 56};
+  drawList.addCircle(keyCenter, radius - 1, face);
+  drawSurface(assets.keycap,
+              {keyCenter.x - radius, keyCenter.y - radius, 2 * radius, 2 * radius},
+              Color{193, 207, 200, 68}, drawList);
+  drawList.addCenteredGlyph(assets.mono, letter, keyCenter, radius * 1.15F, chassisInk);
 }
 
 void drawLampboard(const Session &session, const Layout &layout,
                    const Assets &assets, DrawList &drawList) {
   const Rectangle bounds = layout.lampboard;
-  drawList.addBox(bounds, panel);
-  const float headingCenter = bounds.y + 20;
-  const float headingY = assets.ui.centeredLineTop(headingCenter, type::section);
-  drawList.addText(assets.ui, "Lampboard", {bounds.x + 18, headingY},
-                   type::section);
+  const float headingCenter = bounds.y + 16;
+  const float headingY = assets.uiEmphasis.centeredLineTop(headingCenter, headingSize);
+  drawList.addText(assets.uiEmphasis, "Lampboard", {bounds.x + 18, headingY},
+                   headingSize, chassisInk);
   const auto &trace = session.trace();
-  if (trace) {
-    const auto activity = std::string("Lit: ") + trace->output;
-    rightText(assets.mono, activity, right(bounds) - 18, headingCenter,
-              type::body, amber, drawList);
-  }
-  drawList.addLine({bounds.x + 16, bounds.y + 36},
-                   {right(bounds) - 16, bounds.y + 36}, 1, border);
-  const Rectangle tray{bounds.x + 16, bounds.y + 38, bounds.width - 32,
-                       bounds.height - 46};
-  drawList.addBox(tray, well);
-
-  const float radius = layout.lampRadius;
-  if (trace) {
-    const auto lamp = layout.lampCenters[idx(charToIndex(trace->output))];
-    drawList.setScissor(insetBy(tray, 1));
-    drawList.addBloomDisc(lamp, radius * 0.7F, radius * 2.5F,
-                          Color{255, 170, 51, 135}, Color{255, 120, 20, 0});
-    drawList.addBloomDisc(lamp, radius * 0.3F, radius * 1.5F,
-                          Color{255, 215, 110, 195}, Color{255, 160, 40, 0});
-    drawList.resetScissor();
-  }
+  const float radius = std::min(12.0F, layout.lampRadius);
 
   for (int i = 0; i < 26; ++i) {
     const Vector2 lampCenter = layout.lampCenters[idx(i)];
     const char letter = indexToChar(i);
     const bool lit = trace && trace->output == letter;
     if (lit) {
-      drawList.addCircle(lampCenter, radius + 2.0F, Color{230, 170, 60, 255});
-      drawList.addCircle(lampCenter, radius, Color{255, 235, 150, 255});
-      drawList.addCenteredGlyph(assets.mono, letter, lampCenter,
-                               radius * 1.35F, Color{30, 20, 10, 255});
-    } else {
-      drawList.addCircle(lampCenter, radius + 2.0F, Color{55, 48, 38, 255});
-      drawList.addCircle(lampCenter, radius + 0.5F, Color{35, 30, 24, 255});
-      drawList.addCircle(lampCenter, radius - 0.5F, Color{18, 16, 14, 255});
-      drawList.addCircle(lampCenter, radius - 3.0F, Color{24, 22, 19, 255});
-      drawList.addCenteredGlyph(assets.mono, letter, lampCenter,
-                               radius * 1.25F, Color{161, 149, 133, 220});
+      drawList.addBloomDisc(lampCenter, radius, radius + 6,
+                            Color{255, 183, 82, 75}, Color{255, 183, 82, 0});
     }
+    drawList.addCircle(lampCenter, radius, lit ? amberFill : chassisWell);
+    drawList.addCenteredGlyph(assets.mono, letter, lampCenter, 14,
+                             lit ? ink : chassisMuted);
   }
 }
 
-void drawKeyboard(const Session &session, const Layout &layout,
-                  const Assets &assets, const InterfaceState &state,
+void drawKeyboard(const Layout &layout, const Assets &assets, const InterfaceState &state,
                   Vector2 cursor, DrawList &drawList) {
   const Rectangle bounds = layout.keyboard;
-  drawList.addBox(bounds, panel);
-  const float headingCenter = bounds.y + 20;
-  const float headingY = assets.ui.centeredLineTop(headingCenter, type::section);
-  drawList.addText(assets.ui, "Keyboard", {bounds.x + 18, headingY},
-                   type::section);
-  const auto &trace = session.trace();
-  if (state.pressedKey.has_value()) {
-    const auto activity = std::string("Pressed: ") + *state.pressedKey;
-    rightText(assets.mono, activity, right(bounds) - 18, headingCenter,
-              type::body, amber, drawList);
-  } else if (trace) {
-    const auto activity = std::string("Last key: ") + trace->input;
-    rightText(assets.mono, activity, right(bounds) - 18, headingCenter,
-              type::body, muted, drawList);
-  } else {
-    rightText(assets.ui, "Type A–Z or click a key", right(bounds) - 18,
-              headingCenter, type::caption, muted, drawList);
-  }
-  drawList.addLine({bounds.x + 16, bounds.y + 36},
-                   {right(bounds) - 16, bounds.y + 36}, 1, border);
-  const Rectangle tray{bounds.x + 16, bounds.y + 38, bounds.width - 32,
-                       bounds.height - 46};
-  drawList.addBox(tray, well);
+  const float headingCenter = bounds.y + 16;
+  const float headingY = assets.uiEmphasis.centeredLineTop(headingCenter, headingSize);
+  drawList.addText(assets.uiEmphasis, "Keyboard", {bounds.x + 18, headingY},
+                   headingSize, chassisInk);
 
   for (int i = 0; i < 26; ++i) {
     const Rectangle key = layout.keys[idx(i)];
@@ -281,54 +251,52 @@ void arrowAt(Vector2 point, float direction, Color color, DrawList &drawList) {
 void traceNode(const Assets &assets, Vector2 point, char letter,
                const char *caption, bool reflector, bool lit,
                DrawList &drawList) {
-  const Rectangle cell{point.x - 13, point.y - 13, 26, 26};
-  const Color fill = lit ? amber : (reflector ? amberWell : well);
-  drawList.addBox(cell, fill, lit || reflector ? amber : border, 0.22F);
-  drawList.addCenteredText(assets.mono, std::string(1, letter), point, 18,
-                           lit ? well : foreground);
+  const Rectangle cell{point.x - 12, point.y - 12, 24, 24};
+  const Color fill = lit ? amberFill : reflector ? controlHover : sheet;
+  drawList.addBox(cell, fill, lit ? amberEdge : sheetRule, 0.42F);
+  drawList.addCenteredGlyph(assets.mono, letter, point, 16, ink);
   drawList.addCenteredText(assets.ui, caption, {point.x, point.y + 21},
-                           type::caption, muted);
+                           type::caption, secondaryInk);
 }
 
 void drawSignal(const Session &session, Rectangle bounds, const Assets &assets,
                 DrawList &drawList) {
-  drawList.addBox(bounds, panel);
-  const auto headingY = assets.ui.centeredLineTop(center(bounds).y, type::section);
-  drawList.addText(assets.ui, "Signal path", {bounds.x + 16, headingY},
-                   type::section);
-  const float divider = bounds.x + 145;
-  drawList.addLine({divider, bounds.y + 14}, {divider, bottom(bounds) - 14}, 1,
-                   border);
   const auto &trace = session.trace();
+  const float labelCenter = trace ? center(bounds).y : bounds.y + 18;
+  const auto headingY = assets.uiEmphasis.centeredLineTop(labelCenter, headingSize);
+  drawList.addText(assets.uiEmphasis, "Signal path", {bounds.x + 24, headingY}, headingSize, ink);
+  const float diagramX = bounds.x + 142;
+  if (!trace) {
+    const float y = assets.ui.centeredLineTop(labelCenter, type::control);
+    drawList.addText(assets.ui, "Press a key to trace the circuit", {diagramX + 14, y},
+                     type::control, secondaryInk);
+    return;
+  }
   const auto count = session.rotorCount();
   const auto columnCount = count + 3;
   struct Column {
     const char *outboundLabel = nullptr;
     const char *returnLabel = nullptr;
-    char outboundLetter = '-';
-    char returnLetter = '-';
+    char outboundLetter = 0;
+    char returnLetter = 0;
   };
   std::array<Column, maximumRotorCount + 3> columns{};
-  columns[0] = {"Key", "Lamp", trace ? trace->input : '-',
-                trace ? trace->output : '-'};
-  columns[1] = {"Plug", "Plug", trace ? trace->plugboardForward : '-',
-                trace ? trace->output : '-'};
+  columns[0] = {"Key", "Lamp", trace->input, trace->output};
+  columns[1] = {"Plug", "Plug", trace->plugboardForward, trace->output};
   for (std::size_t i = 0; i < count; ++i) {
     const auto rotor = count - 1 - i;
     const char *rName = rotorName(session, rotor);
-    columns[i + 2] = {rName, rName,
-                      trace ? trace->rotorForward[i] : '-',
-                      trace ? trace->rotorBackward[rotor] : '-'};
+    columns[i + 2] = {rName, rName, trace->rotorForward[i], trace->rotorBackward[rotor]};
   }
-  columns[columnCount - 1] = {reflectorName(session), nullptr,
-                              trace ? trace->reflected : '-', '-'};
+  columns[columnCount - 1] = {reflectorName(session), nullptr, trace->reflected};
 
   const float turn = right(bounds) - 22;
-  const float slot = (turn - divider - 10) / static_cast<float>(columnCount);
-  const float start = divider + 10 + slot * 0.5F;
-  const float top = bounds.y + 22;
-  const float base = bounds.y + 64;
-  const Color wire = trace ? wireLit : wireIdle;
+  const float slot = (turn - diagramX) / static_cast<float>(columnCount);
+  const float start = diagramX + slot * 0.5F;
+  const float laneCenter = center(bounds).y - 7;
+  const float top = laneCenter - 21;
+  const float base = laneCenter + 21;
+  constexpr Color wire{129, 151, 141};
 
   drawList.addLine({start, top}, {turn, top}, 1, wire);
   drawList.addLine({turn, top}, {turn, base}, 1, wire);
@@ -346,7 +314,7 @@ void drawSignal(const Session &session, Rectangle bounds, const Assets &assets,
               reflector, false, drawList);
     if (column.returnLabel != nullptr) {
       traceNode(assets, {x, base}, column.returnLetter, column.returnLabel,
-                false, i == 0 && trace.has_value(), drawList);
+                false, i == 0, drawList);
     }
   }
 }
@@ -355,68 +323,73 @@ float stepperX(const Stepper &stepper) {
   return (center(stepper.decrease).x + center(stepper.increase).x) * 0.5F;
 }
 
+void drawDeckAction(const FontAtlas &font, Rectangle bounds, std::string_view label,
+                    ControlPointer pointer, bool enabled, DrawList &drawList,
+                    float size = type::control) {
+  if (enabled && pointer.over(bounds)) {
+    drawList.addRectangleRounded(bounds, 0.4F, 8,
+                                 pointer.down(bounds) ? chassisWell : chassisHover);
+  }
+  drawList.addCenteredText(font, label, center(bounds), size,
+                           enabled ? chassisInk : chassisMuted);
+}
+
 void drawStepper(const Stepper &stepper, const std::string &value,
                  const Assets &assets, ControlPointer pointer, DrawList &drawList,
                  bool canDecrease = true, bool canIncrease = true) {
-  drawButton(drawList, assets.mono, stepper.decrease, "−", pointer, canDecrease,
-             ButtonTone::Normal, 17.0F);
-  drawButton(drawList, assets.mono, stepper.increase, "+", pointer, canIncrease,
-             ButtonTone::Normal, 17.0F);
+  const auto &left = stepper.decrease;
+  drawList.addBox({left.x, left.y, right(stepper.increase) - left.x, left.height},
+                  chassisWell, chassisRule, 0.4F);
+  drawDeckAction(assets.mono, left, "−", pointer, canDecrease, drawList, 15);
+  drawDeckAction(assets.mono, stepper.increase, "+", pointer, canIncrease, drawList, 15);
   drawList.addCenteredText(assets.mono, value,
-                           {stepperX(stepper), center(stepper.decrease).y}, 18);
+                           {stepperX(stepper), center(left).y}, 15, chassisInk);
 }
 
 void drawModelButton(const FontAtlas &font, Rectangle bounds, std::string_view caption,
                       ControlPointer pointer, DrawList &drawList) {
-  const auto colors = controlColors(bounds, pointer, true, ButtonTone::Normal);
-  drawList.addBox(bounds, colors.fill, colors.edge, 0.22F);
+  const bool over = pointer.over(bounds);
+  drawList.addBox(bounds, over && !pointer.down(bounds) ? chassisHover : chassisWell,
+                  over ? chassisMuted : chassisRule, 0.4F);
   const auto point = center(bounds);
-  drawList.addCenteredText(font, caption, {point.x - 6, point.y}, type::control);
+  drawList.addCenteredText(font, caption, {point.x - 6, point.y}, type::control,
+                           chassisInk);
   const float edge = right(bounds) - 11;
-  drawList.addLine({edge - 3, point.y - 1}, {edge, point.y + 2}, 1.3F, muted);
-  drawList.addLine({edge, point.y + 2}, {edge + 3, point.y - 1}, 1.3F, muted);
+  drawList.addLine({edge - 3, point.y - 1}, {edge, point.y + 2}, 1.3F, chassisMuted);
+  drawList.addLine({edge, point.y + 2}, {edge + 3, point.y - 1}, 1.3F, chassisMuted);
 }
 
 void drawRotors(const Session &session, const Layout &layout,
-                const Assets &assets, ControlPointer pointer, DrawList &drawList) {
-  drawList.addBox(layout.rotors, panel);
+                const Assets &assets, const InterfaceState &state,
+                ControlPointer pointer, DrawList &drawList) {
   const auto &first = layout.rotorRows.front();
   const float x = first.bounds.x;
   const auto count = session.rotorCount();
-  const float headingY = assets.ui.centeredLineTop(
-      center(layout.rotorCountControl.decrease).y, type::section);
-  drawList.addText(assets.ui, "Rotors", {x, headingY}, type::section);
+  const float headingY = assets.uiEmphasis.centeredLineTop(
+      center(layout.rotorCountControl.decrease).y, headingSize);
+  drawList.addText(assets.uiEmphasis, "Rotors", {x, headingY}, headingSize, chassisInk);
   drawModelButton(assets.ui, layout.reflectorButton, reflectorName(session), pointer,
                   drawList);
   drawStepper(layout.rotorCountControl, std::to_string(count), assets, pointer,
               drawList, count > minimumRotorCount, count < maximumRotorCount);
   const float labelsY = first.bounds.y - 12;
   drawList.addCenteredText(assets.ui, "Model", {center(first.modelButton).x, labelsY},
-                           type::caption, muted);
+                           type::caption, chassisMuted);
   drawList.addCenteredText(assets.ui, "Live", {center(first.liveWindow).x, labelsY},
-                           type::caption, muted);
+                           type::caption, chassisMuted);
   drawList.addCenteredText(assets.ui, "Start", {stepperX(first.start), labelsY},
-                           type::caption, muted);
+                           type::caption, chassisMuted);
   drawList.addCenteredText(assets.ui, "Ring", {stepperX(first.ring), labelsY},
-                           type::caption, muted);
+                           type::caption, chassisMuted);
 
   for (std::size_t i = 0; i < count; ++i) {
     const auto &row = layout.rotorRows[i];
     drawModelButton(assets.mono, row.modelButton, rotorName(session, i), pointer, drawList);
-    drawList.addBox(row.liveWindow, well, border, 0.22F);
-
-    for (int offset = 4;
-         static_cast<float>(offset) < row.liveWindow.height - 3.0F;
-         offset += 4) {
-      const float notchY = row.liveWindow.y + static_cast<float>(offset);
-      drawList.addLine({row.liveWindow.x + 1.0F, notchY},
-                       {row.liveWindow.x + 3.0F, notchY}, 1, Color{75, 80, 90, 200});
-      drawList.addLine({right(row.liveWindow) - 3.0F, notchY},
-                       {right(row.liveWindow) - 1.0F, notchY}, 1, Color{75, 80, 90, 200});
-    }
-
-    drawList.addCenteredText(assets.mono, letterAt(session.positionAt(i)),
-                             center(row.liveWindow), 21, amber);
+    const bool stepped = state.steppedRotors[i];
+    drawList.addBox(row.liveWindow, stepped ? Color{71, 57, 39} : chassisWell,
+                    stepped ? Color{144, 113, 73} : chassisRule, 0.25F);
+    drawList.addCenteredGlyph(assets.mono, indexToChar(session.positionAt(i)),
+                              center(row.liveWindow), 17, stepped ? amberFill : chassisInk);
     std::string ring = std::to_string(session.ringAt(i) + 1);
     if (ring.size() == 1) {
       ring.insert(ring.begin(), '0');
@@ -425,9 +398,6 @@ void drawRotors(const Session &session, const Layout &layout,
                 drawList);
     drawStepper(row.ring, ring, assets, pointer, drawList);
   }
-  const float noteY = assets.ui.centeredLineTop(bottom(layout.rotors) - 11, type::caption);
-  drawList.addText(assets.ui, "Live now  ·  Start before replay  ·  Ring offset",
-                   {x, noteY}, type::caption, muted);
 }
 
 void drawPlugboard(const Session &session, const Layout &layout,
@@ -435,27 +405,25 @@ void drawPlugboard(const Session &session, const Layout &layout,
   const auto cursor = pointer.cursor;
   const float x = layout.clearPlugboard.x;
   const auto bounds = layout.plugboard;
-  drawList.addBox(bounds, panel);
-  const float headingCenter = bounds.y + 24;
-  const float y = assets.ui.centeredLineTop(headingCenter, type::section);
+  const float headingCenter = bounds.y + 17;
+  const float y = assets.uiEmphasis.centeredLineTop(headingCenter, headingSize);
   const auto &pairs = session.plugPairs();
   const auto selected = session.selectedPlug();
-  drawList.addText(assets.ui, "Plugboard", {x, y}, type::section);
+  drawList.addText(assets.uiEmphasis, "Plugboard", {x, y}, headingSize, chassisInk);
   rightText(assets.mono, std::to_string(pairs.size()) + " / 10",
-            right(layout.reset), headingCenter, type::control, muted, drawList);
+            right(bounds) - 12, headingCenter, type::control, chassisMuted, drawList);
 
-  drawList.setScissor({bounds.x + 8, bounds.y + 52, bounds.width - 16,
-                        layout.clearPlugboard.y - bounds.y - 58});
-  std::string leads;
+  drawList.setScissor({bounds.x + 6, bounds.y + 31, bounds.width - 12,
+                        layout.clearPlugboard.y - bounds.y - 33});
+  std::string hoveredLead;
   for (const auto &[first, second] : pairs) {
-    if (!leads.empty()) {
-      leads += ' ';
-    }
-    leads += letterAt(first) + "–" + letterAt(second);
     const auto a = layout.plugCenters[idx(first)];
     const auto b = layout.plugCenters[idx(second)];
-    const bool hover = checkCollisionPointCircle(cursor, a, layout.plugRadius + 2.0F) ||
-                       checkCollisionPointCircle(cursor, b, layout.plugRadius + 2.0F);
+    const bool hover = checkCollisionPointCircle(cursor, a, layout.plugRadius) ||
+                       checkCollisionPointCircle(cursor, b, layout.plugRadius);
+    if (hover) {
+      hoveredLead = letterAt(first) + "–" + letterAt(second);
+    }
 
     const float dist = std::hypot(b.x - a.x, b.y - a.y);
     const float spaceBelow = layout.clearPlugboard.y - std::max(a.y, b.y);
@@ -463,8 +431,8 @@ void drawPlugboard(const Session &session, const Layout &layout,
     const Vector2 c1{a.x, a.y + sag};
     const Vector2 c2{b.x, b.y + sag};
 
-    const Color cordColor = hover ? amberHover : Color{139, 113, 78, 125};
-    drawList.addCubicBezier(a, c1, c2, b, hover ? 3.0F : 1.5F, cordColor);
+    const Color cordColor = hover ? amberFill : Color{137, 159, 148, 150};
+    drawList.addCubicBezier(a, c1, c2, b, hover ? 2.4F : 1.4F, cordColor);
   }
 
   if (selected && checkCollisionPointRec(cursor, bounds)) {
@@ -474,19 +442,20 @@ void drawPlugboard(const Session &session, const Layout &layout,
     const float sag = 15.0F + dist * 0.22F;
     const Vector2 c1{a.x, a.y + sag};
     const Vector2 c2{b.x, b.y + sag};
-    drawList.addCubicBezier(a, c1, c2, b, 2.5F, amber);
-    drawList.addCircle(a, layout.plugRadius + 2.0F, amber);
+    drawList.addCubicBezier(a, c1, c2, b, 2, amberFill);
   }
   drawList.resetScissor();
 
+  const float hintEdge = right(bounds) - 78;
   if (selected) {
-    drawList.addText(assets.ui, "Connect " + letterAt(*selected) + " to another socket",
-                     {x, bounds.y + 39}, type::control, amber);
-  } else if (leads.empty()) {
-    drawList.addText(assets.ui, "Click two sockets to connect them", {x, bounds.y + 39},
-                     type::control, muted);
-  } else {
-    drawList.addText(assets.mono, leads, {x, bounds.y + 39}, type::caption, amber);
+    rightText(assets.ui, "Connect " + letterAt(*selected), hintEdge,
+              headingCenter, type::caption, amberFill, drawList);
+  } else if (pairs.empty()) {
+    rightText(assets.ui, "Select two sockets", hintEdge, headingCenter,
+              type::caption, chassisMuted, drawList);
+  } else if (!hoveredLead.empty()) {
+    rightText(assets.mono, hoveredLead, hintEdge, headingCenter,
+              type::caption, amberFill, drawList);
   }
 
   for (int i = 0; i < 26; ++i) {
@@ -495,16 +464,35 @@ void drawPlugboard(const Session &session, const Layout &layout,
     const bool connected = session.isPlugConnected(i);
     const bool active = selected == i;
     const bool over = checkCollisionPointCircle(cursor, point, radius);
-    const Color collar = active || over ? amber : (connected ? wireLit : keyEdge);
-    const Color fill = active ? amber : (connected ? amberLow : raised);
-    drawList.addCircle(point, radius + 1.0F, collar);
+    const Color collar = active || over ? amberFill
+                                      : connected ? Color{115, 140, 127} : chassisRule;
+    drawList.addCircle(point, radius + 1, collar);
+    const Color fill = active ? amberFill : connected ? Color{54, 75, 66} : chassisWell;
     drawList.addCircle(point, radius, fill);
-    drawList.addCenteredText(assets.mono, letterAt(i), point, type::body,
-                             active ? well : foreground);
+    drawList.addCenteredText(assets.mono, letterAt(i), point, type::caption,
+                             active ? ink : chassisInk);
   }
-  drawButton(drawList, assets.ui, layout.clearPlugboard, "Clear leads", pointer,
-             !pairs.empty() || selected.has_value());
-  drawButton(drawList, assets.ui, layout.reset, "Reset session", pointer);
+  drawDeckAction(assets.ui, layout.clearPlugboard, "Clear leads", pointer,
+                  !pairs.empty() || selected.has_value(), drawList, type::caption);
+}
+
+void drawMachineDeck(const Layout &layout, const Assets &assets, DrawList &drawList) {
+  const auto bounds = layout.machine;
+  drawList.addRectangleRounded({bounds.x, bounds.y + 3, bounds.width, bounds.height},
+                               0.08F, 12, Color{31, 47, 40, 35});
+  drawList.addRectangleRounded(bounds, 0.08F, 12, chassis);
+  drawSurface(assets.enamel, insetBy(bounds, 10), Color{213, 227, 222, 27},
+              drawList);
+
+  const float seamX = (right(layout.lampboard) + layout.rotors.x) * 0.5F;
+  drawList.addLine({seamX, bounds.y + 22}, {seamX, bottom(bounds) - 22}, 1,
+                   chassisRule);
+  const float keysY = layout.keyboard.y - 2;
+  drawList.addLine({layout.keyboard.x + 18, keysY},
+                   {right(layout.keyboard) - 12, keysY}, 1, chassisRule);
+  const float socketsY = layout.plugboard.y - 2;
+  drawList.addLine({layout.plugboard.x + 12, socketsY},
+                   {right(layout.plugboard) - 12, socketsY}, 1, chassisRule);
 }
 
 void drawPresetsMenu(const Layout &layout, const Assets &assets, ControlPointer pointer,
@@ -512,39 +500,34 @@ void drawPresetsMenu(const Layout &layout, const Assets &assets, ControlPointer 
   const auto presets = enigma::historicalPresets();
   const Rectangle menuBounds = layout.presetsMenu;
 
-  drawList.addRectangleRounded(
-      {menuBounds.x, menuBounds.y + 4, menuBounds.width, menuBounds.height},
-      0.08F, 8, Color{5, 6, 8, 200});
+  drawPopupFrame(drawList, menuBounds, 0.07F);
 
-  drawList.addBox(menuBounds, panel, keyEdge);
-
-  const float titleY = assets.ui.centeredLineTop(menuBounds.y + 17, type::control);
-  drawList.addText(assets.ui, "Historical presets", {menuBounds.x + 18, titleY},
-                   type::control);
+  const float titleY = assets.uiEmphasis.centeredLineTop(menuBounds.y + 17, type::control);
+  drawList.addText(assets.uiEmphasis, "Historical presets", {menuBounds.x + 18, titleY},
+                   type::control, ink);
   drawList.addLine({menuBounds.x + 16, menuBounds.y + 32},
-                   {right(menuBounds) - 16, menuBounds.y + 32}, 1, border);
+                   {right(menuBounds) - 16, menuBounds.y + 32}, 1, sheetRule);
 
   for (std::size_t i = 0; i < presets.size(); ++i) {
     const Rectangle itemBounds = layout.presetRow(i);
     const bool over = checkCollisionPointRec(pointer.cursor, itemBounds);
     if (over) {
-      const auto colors = controlColors(itemBounds, pointer, true, ButtonTone::Normal);
-      drawList.addBox(itemBounds, colors.fill, colors.edge, 0.12F);
+      drawList.addRectangleRounded(itemBounds, 0.26F, 8, controlHover);
     }
 
     const auto &p = presets[i];
     const float textX = itemBounds.x + 10;
     const float nameCenter = itemBounds.y + 14;
-    const float nameY = assets.ui.centeredLineTop(nameCenter, type::control);
-    drawList.addText(assets.ui, p.name, {textX, nameY}, type::control,
-                     over ? amber : foreground);
+    const float nameY = assets.uiEmphasis.centeredLineTop(nameCenter, type::control);
+    drawList.addText(assets.uiEmphasis, p.name, {textX, nameY}, type::control,
+                     ink);
     rightText(assets.mono, p.date, right(itemBounds) - 10, nameCenter,
-              type::caption, muted, drawList);
+              type::caption, secondaryInk, drawList);
 
     drawWrappedText(drawList, assets.ui,
                     {textX, itemBounds.y + 25, itemBounds.width - 20,
                      itemBounds.height - 28},
-                    p.description, type::caption, over ? foreground : muted);
+                    p.description, type::caption, secondaryInk);
   }
 }
 
@@ -553,65 +536,100 @@ void drawModelMenu(const ModelPicker &picker, const Session &session,
                     DrawList &drawList) {
   const auto menu = picker.menu(layout);
   const auto bounds = menu.bounds;
-  drawList.addRectangleRounded({bounds.x, bounds.y + 4, bounds.width, bounds.height},
-                                0.08F, 8, Color{5, 6, 8, 200});
-  drawList.addBox(bounds, panel, keyEdge);
+  drawPopupFrame(drawList, bounds, 0.1F);
   const std::string title = picker.rotor ? "Rotor " + std::to_string(*picker.rotor + 1) + " model"
                                          : "Reflector model";
-  const float titleY = assets.ui.centeredLineTop(bounds.y + 20, type::body);
-  drawList.addText(assets.ui, title, {bounds.x + 12, titleY}, type::body);
+  const float titleY = assets.uiEmphasis.centeredLineTop(bounds.y + 20, type::body);
+  drawList.addText(assets.uiEmphasis, title, {bounds.x + 12, titleY}, type::body, ink);
   drawList.addLine({bounds.x + 10, bounds.y + 34}, {right(bounds) - 10, bounds.y + 34},
-                   1, border);
+                   1, sheetRule);
 
   const auto choices = picker.choices();
   const auto current = picker.current(session);
   for (std::size_t i = 0; i < choices.size(); ++i) {
     const auto tile = menu.option(i);
     const bool selected = static_cast<int>(i) == current;
-    const auto colors = controlColors(tile, pointer, true,
-                                      selected ? ButtonTone::Selected : ButtonTone::Normal);
-    drawList.addBox(tile, colors.fill, colors.edge, 0.20F);
+    const auto colors = controlColors(tile, pointer, true, LightAction::Quiet, selected);
+    if (colors.fill.a > 0) {
+      drawList.addRectangleRounded(tile, 0.43F, 8, colors.fill);
+    }
     const auto point = center(tile);
     const float labelY = assets.mono.centeredLineTop(point.y, type::control);
     drawList.addText(assets.mono, choices[i], {tile.x + 10, labelY}, type::control,
                      colors.ink);
     if (selected) {
       const float edge = right(tile) - 13;
-      drawList.addLine({edge - 5, point.y}, {edge - 2, point.y + 3}, 1.4F, amber);
-      drawList.addLine({edge - 2, point.y + 3}, {edge + 4, point.y - 3}, 1.4F, amber);
+      drawList.addLine({edge - 5, point.y}, {edge - 2, point.y + 3}, 1.4F, primary);
+      drawList.addLine({edge - 2, point.y + 3}, {edge + 4, point.y - 3}, 1.4F, primary);
     }
   }
 }
 
-void drawPhotoButton(const Layout &layout, const Assets &assets, ControlPointer pointer,
-                     DrawList &drawList) {
-  const auto colors = controlColors(layout.openPhoto, pointer, true, ButtonTone::Normal);
-  drawList.addBox(layout.openPhoto, colors.fill, colors.edge, 0.18F);
-  float labelCenterX = center(layout.openPhoto).x;
-  if (assets.photoAvailable && assets.photoTextureId != 0) {
-    const float width = static_cast<float>(assets.photoWidth);
-    const float height = static_cast<float>(assets.photoHeight);
-    const Rectangle sample{width * 0.30F, height * 0.52F, width * 0.55F,
-                           height * 0.36F};
-    drawList.addTexturedQuad(assets.photoTextureId, sample, layout.photo,
-                             white, {width, height});
-    labelCenterX = (right(layout.photo) + 4 + right(layout.openPhoto)) * 0.5F;
-  }
-  drawList.addCenteredText(assets.ui, "Machine photo",
-                           {labelCenterX, center(layout.openPhoto).y},
-                           type::control, colors.ink);
+void drawWorkbenchMenu(const Layout &layout, const Assets &assets,
+                       const AudioEngine *audio, ControlPointer pointer,
+                       DrawList &drawList) {
+  const auto bounds = layout.workbenchMenu;
+  drawPopupFrame(drawList, bounds, 0.1F);
+  const float titleY = assets.uiEmphasis.centeredLineTop(bounds.y + 18, type::control);
+  drawList.addText(assets.uiEmphasis, "Tools", {bounds.x + 14, titleY}, type::control, ink);
+  drawList.addLine({bounds.x + 10, bounds.y + 34},
+                   {right(bounds) - 10, bounds.y + 34}, 1, sheetRule);
+
+  const bool soundMuted = audio ? audio->isMuted() : false;
+  drawLightAction(drawList, assets.ui, layout.soundToggle,
+                  soundMuted ? "Sound off" : "Sound on", pointer);
+  drawLightAction(drawList, assets.ui, layout.openPhoto, "Machine photo", pointer);
+  drawLightAction(drawList, assets.ui, layout.keyboardHelp, "Keyboard help", pointer);
+  drawLightAction(drawList, assets.ui, layout.reset, "Reset session", pointer);
+}
+
+void drawKeyboardHelp(const Layout &layout, const Assets &assets,
+                      ControlPointer pointer, DrawList &drawList,
+                      int screenWidth, int screenHeight) {
+  const auto frame = layout.helpViewer;
+  drawList.addRectangle({0, 0, static_cast<float>(screenWidth),
+                         static_cast<float>(screenHeight)}, scrim);
+  drawPopupFrame(drawList, frame, 0.07F);
+  drawList.addText(assets.uiEmphasis, "Keyboard & controls",
+                   {frame.x + 22, frame.y + 20}, type::section, ink);
+  drawLightAction(drawList, assets.ui, layout.closeHelp, "Close", pointer, LightAction::Outline);
+
+  const float left = frame.x + 22;
+  const float middle = center(frame).x + 8;
+  const float top = frame.y + 74;
+  constexpr float line = 32;
+  struct Shortcut {
+    std::string_view key;
+    std::string_view action;
+  };
+  const auto helpLine = [&](float x, float y, Shortcut shortcut) {
+    drawList.addText(assets.mono, shortcut.key, {x, y}, type::caption, amberInk);
+    drawList.addText(assets.ui, shortcut.action, {x + 112, y}, type::control, ink);
+  };
+  helpLine(left, top, {"A–Z", "Type on the machine"});
+  helpLine(left, top + line, {"Backspace", "Undo the last letter"});
+  helpLine(left, top + 2 * line, {"Ctrl+V", "Paste letters"});
+  helpLine(left, top + 3 * line, {"Ctrl+C", "Copy all ciphertext"});
+  helpLine(middle, top, {"Tab", "Move between controls"});
+  helpLine(middle, top + line, {"Shift+Tab", "Move focus backward"});
+  helpLine(middle, top + 2 * line, {"Arrows", "Move within a group"});
+  helpLine(middle, top + 3 * line, {"Enter / Space", "Activate focused control"});
+  helpLine(middle, top + 4 * line, {"Escape", "Close a menu or dialog"});
+  drawWrappedText(drawList, assets.ui,
+                  {left, bottom(frame) - 70, frame.width - 44, 48},
+                  "Start and Ring set the pre-message rotor window and internal ring offset. Live shows the current window after the tape is replayed.",
+                  type::control, secondaryInk);
 }
 
 void drawPhotoViewer(const Layout &layout, const Assets &assets, ControlPointer pointer,
                      DrawList &drawList, int screenWidth, int screenHeight) {
   const Rectangle frame = layout.photoViewer;
   drawList.addRectangle({0, 0, static_cast<float>(screenWidth),
-                         static_cast<float>(screenHeight)},
-                        Color{7, 8, 10, 205});
-  drawList.addBox(frame, panel, keyEdge, 0.035F);
-  drawList.addText(assets.title, "Imperial War Museum",
-                   {frame.x + 17, frame.y + 10}, 35);
-  drawButton(drawList, assets.ui, layout.closePhoto, "Close", pointer);
+                         static_cast<float>(screenHeight)}, scrim);
+  drawPopupFrame(drawList, frame, 0.045F);
+  drawList.addText(assets.uiEmphasis, "Imperial War Museum",
+                   {frame.x + 18, frame.y + 19}, type::section, ink);
+  drawLightAction(drawList, assets.ui, layout.closePhoto, "Close", pointer, LightAction::Outline);
 
   const Rectangle picture{frame.x + 16, frame.y + 56, frame.width - 32,
                           frame.height - 95};
@@ -628,11 +646,11 @@ void drawPhotoViewer(const Layout &layout, const Assets &assets, ControlPointer 
                              target, white, {width, height});
   } else {
     drawList.addCenteredText(assets.ui, "Photograph unavailable", center(picture),
-                             type::body, muted);
+                             type::body, secondaryInk);
   }
   drawList.addCenteredText(assets.ui, "Karsten Sperling · Public domain",
                            {center(frame).x, bottom(frame) - 18},
-                           type::control, muted);
+                           type::control, secondaryInk);
 }
 
 } // namespace
@@ -641,8 +659,8 @@ bool loadFontWithFallback(FontAtlas &atlas, const std::string &root,
                           const std::string &primaryFace, int size,
                           std::span<const uint32_t> extraCodepoints) {
   const std::vector<std::string> searchFaces = {
-      primaryFace, "Montserrat-Medium.ttf", "JetBrainsMono-Medium.ttf",
-      "InstrumentSerif-Regular.ttf"};
+      primaryFace, type::uiFace, type::monoFace, type::titleFace,
+      type::emphasisFace, "Montserrat-Medium.ttf", "JetBrainsMono-Medium.ttf"};
 
   for (const auto &face : searchFaces) {
     if (atlas.load(root + face, size, extraCodepoints)) {
@@ -673,15 +691,40 @@ void uploadAtlas(VulkanRenderer &renderer, FontAtlas &atlas) {
   }
 }
 
+bool loadFontAtlases(VulkanRenderer &renderer, Assets &assets,
+                    const std::string &root, float dpiScale) {
+  if (!loadFontWithFallback(assets.title, root, type::titleFace,
+                            scaledFontSize(64, dpiScale)) ||
+      !loadFontWithFallback(assets.ui, root, type::uiFace,
+                            scaledFontSize(48, dpiScale), controlGlyphs) ||
+      !loadFontWithFallback(assets.uiEmphasis, root, type::emphasisFace,
+                            scaledFontSize(48, dpiScale), controlGlyphs) ||
+      !loadFontWithFallback(assets.mono, root, type::monoFace,
+                            scaledFontSize(44, dpiScale), controlGlyphs)) {
+    return false;
+  }
+
+  for (auto *atlas : {&assets.title, &assets.ui, &assets.uiEmphasis, &assets.mono}) {
+    uploadAtlas(renderer, *atlas);
+  }
+  return !renderer.isInitialized() || assets.fontTexturesReady();
+}
+
+ImageTexture uploadImage(VulkanRenderer &renderer, const DecodedImage &image) {
+  if (!image.valid) {
+    return {};
+  }
+  return {renderer.createTexture(image.rgba.data(), image.width, image.height,
+                                 true, false),
+          {static_cast<float>(image.width), static_cast<float>(image.height)}};
+}
+
 void destroyFontTextures(VulkanRenderer &renderer, const Assets &assets) {
-  if (assets.title.textureId() != 0) {
-    renderer.destroyTexture(assets.title.textureId());
-  }
-  if (assets.ui.textureId() != 0) {
-    renderer.destroyTexture(assets.ui.textureId());
-  }
-  if (assets.mono.textureId() != 0) {
-    renderer.destroyTexture(assets.mono.textureId());
+  for (auto id : {assets.title.textureId(), assets.ui.textureId(),
+                  assets.uiEmphasis.textureId(), assets.mono.textureId()}) {
+    if (id != 0) {
+      renderer.destroyTexture(id);
+    }
   }
 }
 
@@ -693,44 +736,20 @@ Assets loadAssets(VulkanRenderer &renderer, const std::string &assetDir,
       (assetDir.empty() ? resolveAssetDirectory() : assetDir) + "/";
 
   Assets assets{};
-  const bool titleOk = loadFontWithFallback(
-      assets.title, root, "InstrumentSerif-Regular.ttf",
-      scaledFontSize(64, dpiScale));
-  const bool uiOk = loadFontWithFallback(
-      assets.ui, root, "Montserrat-Medium.ttf",
-      scaledFontSize(48, dpiScale), controlGlyphs);
-  const bool monoOk = loadFontWithFallback(
-      assets.mono, root, "JetBrainsMono-Medium.ttf",
-      scaledFontSize(44, dpiScale), controlGlyphs);
-
-  if (!titleOk && !uiOk && !monoOk) {
-    std::cerr << "Fatal: No font faces could be loaded from " << root
-              << '\n';
-    assets.fontsLoaded = false;
+  assets.fontsLoaded = loadFontAtlases(renderer, assets, root, dpiScale);
+  if (!assets.fontsLoaded) {
     return assets;
-  }
-  assets.fontsLoaded = true;
-
-  if (titleOk) {
-    uploadAtlas(renderer, assets.title);
-  }
-  if (uiOk) {
-    uploadAtlas(renderer, assets.ui);
-  }
-  if (monoOk) {
-    uploadAtlas(renderer, assets.mono);
   }
 
   const auto photo = decodeJpeg(root + "Enigma-Imperial-War-Museum.jpg");
-  if (photo.valid) {
-    assets.photoWidth = photo.width;
-    assets.photoHeight = photo.height;
-    assets.photoTextureId = renderer.createTexture(
-        photo.rgba.data(), photo.width, photo.height, true, false);
-    assets.photoAvailable = (assets.photoTextureId != 0);
-  } else {
-    assets.photoAvailable = false;
-  }
+  assets.photoWidth = photo.width;
+  assets.photoHeight = photo.height;
+  assets.photoTextureId = uploadImage(renderer, photo).id;
+  assets.photoAvailable = (assets.photoTextureId != 0);
+  assets.brandMark = uploadImage(renderer, decodeTgaSprite(root + "enigma-mark.tga"));
+  assets.enamel = uploadImage(renderer, decodeJpeg(root + "workbench-enamel.jpg"));
+  assets.keycap = uploadImage(renderer, decodeTgaSprite(root + "workbench-keycap.tga"));
+  assets.tapePaper = uploadImage(renderer, decodeJpeg(root + "workbench-paper.jpg"));
 
   return assets;
 }
@@ -741,31 +760,14 @@ bool reloadFontAtlases(VulkanRenderer &renderer, Assets &assets, float dpiScale,
       (assetDir.empty() ? resolveAssetDirectory() : assetDir) + "/";
 
   Assets next;
-  const bool titleOk = loadFontWithFallback(
-      next.title, root, "InstrumentSerif-Regular.ttf",
-      scaledFontSize(64, dpiScale));
-  const bool uiOk = loadFontWithFallback(
-      next.ui, root, "Montserrat-Medium.ttf",
-      scaledFontSize(48, dpiScale), controlGlyphs);
-  const bool monoOk = loadFontWithFallback(
-      next.mono, root, "JetBrainsMono-Medium.ttf",
-      scaledFontSize(44, dpiScale), controlGlyphs);
-
-  if (!titleOk || !uiOk || !monoOk) {
-    return false;
-  }
-
-  uploadAtlas(renderer, next.title);
-  uploadAtlas(renderer, next.ui);
-  uploadAtlas(renderer, next.mono);
-  if (renderer.isInitialized() &&
-      (next.title.textureId() == 0 || next.ui.textureId() == 0 || next.mono.textureId() == 0)) {
+  if (!loadFontAtlases(renderer, next, root, dpiScale)) {
     destroyFontTextures(renderer, next);
     return false;
   }
   destroyFontTextures(renderer, assets);
   assets.title = std::move(next.title);
   assets.ui = std::move(next.ui);
+  assets.uiEmphasis = std::move(next.uiEmphasis);
   assets.mono = std::move(next.mono);
   assets.fontsLoaded = true;
   return true;
@@ -773,9 +775,30 @@ bool reloadFontAtlases(VulkanRenderer &renderer, Assets &assets, float dpiScale,
 
 void unloadAssets(VulkanRenderer &renderer, const Assets &assets) {
   destroyFontTextures(renderer, assets);
-  if (assets.photoTextureId != 0) {
-    renderer.destroyTexture(assets.photoTextureId);
+  for (const auto id : {assets.photoTextureId, assets.brandMark.id, assets.enamel.id,
+                        assets.keycap.id, assets.tapePaper.id}) {
+    if (id != 0) {
+      renderer.destroyTexture(id);
+    }
   }
+}
+
+void drawPageHeader(DrawList &draw, const Assets &assets, Rectangle body,
+                    std::string_view page) {
+  constexpr float markSize = 38.0F;
+  constexpr float wordmarkSize = 38.0F;
+  const float left = body.x;
+  const float headerCenter = center(decipherLauncher(body)).y;
+  drawSurface(assets.brandMark,
+              {left, headerCenter - markSize / 2, markSize, markSize}, white, draw);
+  const float titleX = assets.brandMark.id != 0 ? left + markSize + 12 : left;
+  const float titleY = assets.title.centeredLineTop(headerCenter - 2, wordmarkSize);
+  draw.addText(assets.title, "Enigma", {titleX, titleY}, wordmarkSize, ink);
+  const float captionX = titleX + assets.title.measure("Enigma", wordmarkSize).x + 14;
+  draw.addText(assets.ui, page,
+               {captionX, assets.ui.centeredLineTop(headerCenter + 2, type::body)},
+               type::body, secondaryInk);
+  draw.addLine({left, 74}, {right(body), 74}, 1, sheetRule);
 }
 
 void drawWorkbench(const Session &session, const Layout &layout,
@@ -785,50 +808,37 @@ void drawWorkbench(const Session &session, const Layout &layout,
   const ControlPointer pointer{cursor, state.pointerPress};
   const auto controls = state.hasOverlay() ? ControlPointer{} : pointer;
   const float left = layout.content.x;
-  const float edge = right(layout.content);
+  drawList.addRectangle({0, 0, static_cast<float>(screenWidth),
+                         static_cast<float>(screenHeight)}, canvas);
+  drawPageHeader(drawList, assets, layout.content, "Workbench");
 
-  const float titleY = assets.title.centeredLineTop(center(layout.openPhoto).y - 3,
-                                                    type::title);
-  drawList.addText(assets.title, "Enigma Workbench", {left, titleY}, type::title);
+  drawLightAction(drawList, assets.ui, layout.presetsButton, "Presets",
+                  state.presetsOpen ? pointer : controls, LightAction::Quiet,
+                  true, state.presetsOpen);
+  drawLightAction(drawList, assets.ui, layout.workbenchMenuButton, "Tools",
+                  state.workbenchMenuOpen ? pointer : controls, LightAction::Quiet,
+                  true, state.workbenchMenuOpen);
 
-  drawButton(drawList, assets.ui, layout.presetsButton, "Presets",
-             state.presetsOpen ? pointer : controls, true,
-             state.presetsOpen ? ButtonTone::Selected : ButtonTone::Normal);
-
-  const bool soundMuted = audio ? audio->isMuted() : false;
-  drawButton(drawList, assets.ui, layout.soundToggle,
-             soundMuted ? "Sound off" : "Sound on", controls);
-
-  drawPhotoButton(layout, assets, controls, drawList);
-  drawList.addLine({left, 76}, {edge, 76}, 1, border);
-
-  drawMessage(session, layout, assets, controls, drawList);
+  drawMachineDeck(layout, assets, drawList);
   drawLampboard(session, layout, assets, drawList);
-  drawKeyboard(session, layout, assets, state, controls.cursor, drawList);
-  drawRotors(session, layout, assets, controls, drawList);
+  drawKeyboard(layout, assets, state, controls.cursor, drawList);
+  drawRotors(session, layout, assets, state, controls, drawList);
   drawPlugboard(session, layout, assets, controls, drawList);
+  drawMessage(session, layout, assets, controls, drawList);
   drawSignal(session, layout.signal, assets, drawList);
 
-  const float footer = bottom(layout.content);
-  const std::string count = std::to_string(session.input().size()) + " / " +
-                            std::to_string(messageLimit) + " letters";
-  rightText(assets.mono, count, edge, footer + 18, type::control, muted,
-            drawList);
-  const float footerTop = assets.ui.centeredLineTop(footer + 18, type::control);
-
   if (const auto status = state.status.current(); !status.empty()) {
-    const float width = edge - left - assets.mono.measure(count, type::control).x - 16;
-    drawWrappedText(drawList, assets.ui, {left, footer + 1, width, 34},
-                    status, type::control, statusColor(state.status.tone));
-  } else {
-    drawList.addText(
-        assets.ui,
-        "Tab  Focus    ·    Ctrl+V  Paste    ·    Ctrl+C  Copy    ·    Backspace  Undo",
-        {left, footerTop}, type::control, muted);
+    const float footer = session.trace() ? bottom(layout.signal) : layout.signal.y + 32;
+    drawWrappedText(drawList, assets.ui, {left + 24, footer + 1, layout.content.width - 48, 34},
+                    status, type::control, statusInk(state.status.tone));
   }
 
   if (state.presetsOpen) {
     drawPresetsMenu(layout, assets, pointer, drawList);
+  }
+
+  if (state.workbenchMenuOpen) {
+    drawWorkbenchMenu(layout, assets, audio, pointer, drawList);
   }
 
   if (state.modelPicker) {
@@ -839,8 +849,16 @@ void drawWorkbench(const Session &session, const Layout &layout,
     drawPhotoViewer(layout, assets, pointer, drawList, screenWidth,
                     screenHeight);
   }
+  if (state.helpOpen) {
+    drawKeyboardHelp(layout, assets, pointer, drawList, screenWidth,
+                     screenHeight);
+  }
   if (const auto focused = workbenchFocus(session, layout, state)) {
-    drawList.addFocusOutline(*focused);
+    if (!state.hasOverlay() && checkCollisionPointRec(center(*focused), layout.machine)) {
+      drawList.addFocusOutline(*focused, chassisFocus);
+    } else {
+      drawList.addFocusOutline(*focused, focus);
+    }
   }
 }
 

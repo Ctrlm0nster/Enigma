@@ -16,17 +16,13 @@
 
 namespace workbench {
 
-inline constexpr std::array<uint32_t, 10> controlGlyphs{
+inline constexpr std::array<uint32_t, 6> controlGlyphs{
     0x00B7, // ·
     0x2013, // –
     0x2026, // …
     0x2192, // →
     0x2212, // −
-    0x25BE, // ▾
-    0x25BC, // ▼
-    0x2014, // —
-    0x03B2, // β
-    0x03B3  // γ
+    0x2014  // —
 };
 
 /**

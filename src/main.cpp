@@ -151,6 +151,10 @@ int main(int argc, char **argv) {
         if (!q) {
           return;
         }
+        double x = 0;
+        double y = 0;
+        glfwGetCursorPos(w, &x, &y);
+        q->lastCursorPos = {static_cast<float>(x), static_cast<float>(y)};
         q->events.push_back({EventType::MouseButton, 0, 0, action, mods, 0,
                              button, q->lastCursorPos, 0, 0});
       });
@@ -235,11 +239,11 @@ int main(int argc, char **argv) {
   const auto assetDir = resolveAssetDirectory();
   Assets assets = loadAssets(renderer, assetDir, queue.dpiScale);
   const bool missingSmokeTexture = smokeTest &&
-      (assets.title.textureId() == 0 || assets.ui.textureId() == 0 ||
-       assets.mono.textureId() == 0 || !assets.photoAvailable);
+      (!assets.fontTexturesReady() || !assets.photoAvailable || assets.brandMark.id == 0 ||
+       assets.enamel.id == 0 || assets.keycap.id == 0 || assets.tapePaper.id == 0);
   if (!assets.fontsLoaded || missingSmokeTexture) {
     std::fprintf(stderr, "Enigma Workbench could not load %s from %s.\n",
-                 missingSmokeTexture ? "all smoke-test textures" : "any fonts",
+                 missingSmokeTexture ? "all smoke-test textures" : "the font set",
                  assetDir.c_str());
     unloadAssets(renderer, assets);
     renderer.shutdown();
@@ -248,7 +252,7 @@ int main(int argc, char **argv) {
     return EXIT_FAILURE;
   }
   if (smokeTest) {
-    std::printf("Workbench fonts and museum photograph loaded from %s\n",
+    std::printf("Workbench fonts, logo, surface textures, and museum photograph loaded from %s\n",
                 assetDir.c_str());
   }
   Session session;
@@ -267,10 +271,11 @@ int main(int argc, char **argv) {
   DrawList drawList;
   bool shouldClose = false;
 
-  Layout layout = makeLayout(windowWidth, windowHeight, session.rotorCount());
+  auto view = makeUiViewport(windowWidth, windowHeight);
+  Layout layout = makeLayout(view.width, view.height, session.rotorCount());
   const auto captureSession = [&] {
     return SessionSnapshot{session.settings(), session.input(),
-                           {layout.screenWidth, layout.screenHeight}, audio.isMuted()};
+                           {view.windowWidth, view.windowHeight}, audio.isMuted()};
   };
   auto baseline = captureSession();
 
@@ -306,7 +311,16 @@ int main(int argc, char **argv) {
     bool needRedraw = queue.damaged;
     queue.damaged = false;
 
-    for (const auto &event : currentEvents) {
+    for (auto event : currentEvents) {
+      if (event.type == EventType::WindowResize) {
+        if (event.width <= 0 || event.height <= 0) {
+          continue;
+        }
+        view = makeUiViewport(event.width, event.height);
+        event.width = view.width;
+        event.height = view.height;
+      }
+      event.cursor = view.toLayout(event.cursor);
       needRedraw |= dispatchInput(event, platform, session, layout, state, decipher,
                                   assets.mono, shouldClose, &audio);
       if (std::exchange(state.clearSavedSessionRequested, false) && !smokeTest) {
@@ -334,13 +348,14 @@ int main(int argc, char **argv) {
     if (needRedraw && queue.fbWidth > 0 && queue.fbHeight > 0) {
       if (renderer.beginFrame(queue.fbWidth, queue.fbHeight)) {
         drawList.clear();
+        const auto cursor = view.toLayout(queue.lastCursorPos);
         if (!decipher.isOpen()) {
-          drawWorkbench(session, layout, assets, state, queue.lastCursorPos,
+          drawWorkbench(session, layout, assets, state, cursor,
                         drawList, layout.screenWidth, layout.screenHeight, &audio);
         }
-        if (!state.photoOpen) {
-          const auto cursor = state.hasOverlay() ? Vector2{-1, -1} : queue.lastCursorPos;
-          decipher.draw(drawList, assets, cursor, layout.screenWidth,
+        if (!state.photoOpen && !state.helpOpen) {
+          const auto decipherCursor = state.hasOverlay() ? Vector2{-1, -1} : cursor;
+          decipher.draw(drawList, assets, decipherCursor, layout.screenWidth,
                         layout.screenHeight, state.pointerPress);
         }
         renderer.renderDrawList(drawList, layout.screenWidth, layout.screenHeight);
@@ -361,8 +376,8 @@ int main(int argc, char **argv) {
             }
             if (smokeInitialFramebufferWidth == 0) {
               smokeInitialFramebufferWidth = queue.fbWidth;
-              const int targetWidth = layout.screenWidth == minimumWidth ? defaultWidth : minimumWidth;
-              glfwSetWindowSize(window, targetWidth, layout.screenHeight);
+              const int targetWidth = view.windowWidth == minimumWidth ? defaultWidth : minimumWidth;
+              glfwSetWindowSize(window, targetWidth, view.windowHeight);
             }
           }
           queue.damaged = true;

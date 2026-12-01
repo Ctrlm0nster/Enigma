@@ -1,6 +1,6 @@
 /**
  * @file ImageDecoder.hpp
- * @brief libjpeg-turbo image decoding routines.
+ * @brief Image decoding routines for bundled assets.
  */
 
 #pragma once
@@ -19,5 +19,7 @@ struct DecodedImage {
 };
 
 DecodedImage decodeJpeg(const std::string &path);
+/** Decodes an uncompressed 32-bit top-left TGA sprite. */
+DecodedImage decodeTgaSprite(const std::string &path);
 
 } // namespace workbench

@@ -10,6 +10,7 @@
 #include "Geometry.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace workbench {
 
@@ -19,6 +20,11 @@ struct InterfaceState;
 class VulkanRenderer;
 class AudioEngine;
 
+struct ImageTexture {
+  uint32_t id{0};
+  Vector2 size;
+};
+
 /**
  * @struct Assets
  * @brief Bundled fonts and graphic textures used by the workbench interface.
@@ -26,12 +32,22 @@ class AudioEngine;
 struct Assets {
   FontAtlas title;
   FontAtlas ui;
+  FontAtlas uiEmphasis;
   FontAtlas mono;
+  ImageTexture brandMark;
+  ImageTexture enamel;
+  ImageTexture keycap;
+  ImageTexture tapePaper;
   uint32_t photoTextureId{0};
   int photoWidth{0};
   int photoHeight{0};
   bool photoAvailable{false};
   bool fontsLoaded{false};
+
+  bool fontTexturesReady() const {
+    return title.textureId() != 0 && ui.textureId() != 0 &&
+           uiEmphasis.textureId() != 0 && mono.textureId() != 0;
+  }
 };
 
 /**
@@ -62,6 +78,10 @@ bool reloadFontAtlases(VulkanRenderer &renderer, Assets &assets, float dpiScale,
  * @brief Unloads graphics and fonts from GPU memory upon exit.
  */
 void unloadAssets(VulkanRenderer &renderer, const Assets &assets);
+
+/** Draws the brand and page label shared by the Workbench and Decipher. */
+void drawPageHeader(DrawList &draw, const Assets &assets, Rectangle body,
+                    std::string_view page);
 
 /**
  * @brief Draws the entire workbench screen by emitting 2D commands into DrawList.

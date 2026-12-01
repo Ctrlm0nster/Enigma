@@ -10,6 +10,7 @@
 #include "workbench/ImageDecoder.hpp"
 #include "workbench/Input.hpp"
 #include "workbench/Layout.hpp"
+#include "workbench/Typography.hpp"
 #include "workbench/View.hpp"
 #include "workbench/VulkanRenderer.hpp"
 #endif
@@ -262,7 +263,7 @@ TEST_CASE("Geometry math and collision hit tests", "[workbench][geometry]") {
 
   CHECK(srgbToLinearChannel(0.0F) == 0.0F);
   CHECK(srgbToLinearChannel(1.0F) == 1.0F);
-  const auto bgLin = colorToLinear(background);
+  const auto bgLin = colorToLinear(theme::canvas);
   CHECK(bgLin[3] == 1.0F);
   CHECK(bgLin[0] > 0.0F);
 }
@@ -312,6 +313,7 @@ TEST_CASE("Responsive layout preserves minimum bounds and rotor counts",
     };
     constexpr std::array sizes{std::pair{minimumWidth, minimumHeight},
                                std::pair{defaultWidth, defaultHeight},
+                               std::pair{1080, 1160},
                                std::pair{3440, 1080}};
     for (const auto &[width, height] : sizes) {
       const Rectangle window{0, 0, static_cast<float>(width), static_cast<float>(height)};
@@ -322,9 +324,15 @@ TEST_CASE("Responsive layout preserves minimum bounds and rotor counts",
         CHECK(contains(window, layout.presetsMenu));
         CHECK(contains(layout.photoViewer, layout.closePhoto));
         CHECK(contains(layout.message, layout.createChallenge));
-        CHECK(bottom(layout.message) < layout.lampboard.y);
+        CHECK(contains(layout.machine, layout.lampboard));
+        CHECK(contains(layout.machine, layout.keyboard));
+        CHECK(contains(layout.machine, layout.rotors));
+        CHECK(contains(layout.machine, layout.plugboard));
         CHECK(bottom(layout.lampboard) < layout.keyboard.y);
         CHECK(bottom(layout.rotors) < layout.plugboard.y);
+        CHECK((bottom(layout.machine) < layout.message.y));
+        CHECK((bottom(layout.message) < layout.signal.y));
+        CHECK((layout.signal.height <= 118.0F));
         CHECK(contains(layout.rotors, layout.rotorRows[count - 1].bounds));
         const auto menu = layout.modelMenu(layout.rotorRows[count - 1].modelButton,
                                            enigma::rotorNames.size());
@@ -335,17 +343,39 @@ TEST_CASE("Responsive layout preserves minimum bounds and rotor counts",
         for (const auto key : layout.keys) {
           CHECK(contains(layout.keyboard, key));
         }
-        for (const auto point : layout.plugCenters) {
-          const float radius = layout.plugRadius + 1;
+        for (std::size_t i = 0; i < layout.plugCenters.size(); ++i) {
+          const auto point = layout.plugCenters[i];
+          const float radius = layout.plugRadius + 1.5F;
           CHECK(contains(layout.plugboard, {point.x - radius, point.y - radius,
                                            2 * radius, 2 * radius}));
           CHECK(point.y + radius < layout.clearPlugboard.y);
+          for (std::size_t j = 0; j < i; ++j) {
+            CHECK_FALSE(checkCollisionPointCircle(point, layout.plugCenters[j],
+                                                 2 * radius));
+          }
         }
       }
     }
     const auto compact = makeLayout(minimumWidth, minimumHeight, maximumRotorCount);
     const auto roomy = makeLayout(defaultWidth, defaultHeight, maximumRotorCount);
     CHECK(roomy.message.height > compact.message.height);
+  }
+
+  SECTION("Desktop scaling keeps pointer input aligned with rendered keys") {
+    const auto compact = makeUiViewport(minimumWidth, minimumHeight);
+    CHECK((compact.toLayout({500, 450}) == Vector2{500, 450}));
+
+    const auto view = makeUiViewport(1880, 1160);
+    CHECK((view.width >= defaultWidth));
+    CHECK((view.height == defaultHeight));
+    CHECK((1880.0F / static_cast<float>(view.width) > 1.3F));
+    const auto layout = makeLayout(view.width, view.height, minimumRotorCount);
+    const auto key = layout.keys[idx(charToIndex('Q'))];
+    const auto target = center(key);
+    const Vector2 cursor{target.x * 1880.0F / static_cast<float>(view.width),
+                         target.y * 1160.0F / static_cast<float>(view.height)};
+    CHECK(checkCollisionPointCircle(view.toLayout(cursor), target,
+                                    keyboardKeyRadius(key)));
   }
 }
 
@@ -369,6 +399,7 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     e.codepoint = 'e';
     CHECK(handleEvent(session, layout, state, e, platform, shouldClose));
     CHECK(session.input() == "E");
+    CHECK(state.steppedRotors[session.rotorCount() - 1]);
 
     e.codepoint = 'n';
     CHECK(handleEvent(session, layout, state, e, platform, shouldClose));
@@ -386,6 +417,7 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     backspaceEvent.action = 1;
     CHECK(handleEvent(session, layout, state, backspaceEvent, platform, shouldClose));
     CHECK(session.input() == "E");
+    CHECK_FALSE(state.steppedRotors[session.rotorCount() - 1]);
   }
 
   SECTION("Shortcuts Ctrl+C and Ctrl+V") {
@@ -422,11 +454,35 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
     ctrlV.action = 1;
     CHECK(handleEvent(session, layout, state, ctrlV, platform, shouldClose));
     CHECK(session.input() == out);
+    CHECK_FALSE(state.steppedRotors[session.rotorCount() - 1]);
     CHECK(state.status.current() == "Pasted 2 letters");
+
+    session.clearMessage();
+    clipboardStorage.assign(messageLimit, 'A');
+    CHECK(handleEvent(session, layout, state, ctrlV, platform, shouldClose));
+    REQUIRE((session.output().size() == messageLimit));
+    const auto completeCiphertext = session.output();
+    CHECK(handleEvent(session, layout, state, ctrlC, platform, shouldClose));
+    CHECK((clipboardStorage == completeCiphertext));
+
     platform.setClipboard = [](std::string_view) { return false; };
     CHECK(handleEvent(session, layout, state, ctrlC, platform, shouldClose));
     CHECK(state.status.current() == "Could not copy ciphertext");
     CHECK(state.status.tone == StatusTone::Error);
+  }
+
+  SECTION("Workbench utility menu resets the session and saved-session request") {
+    REQUIRE(session.typeLetter('A'));
+    InputEvent click{.type = EventType::MouseButton, .action = 1,
+                     .cursor = center(layout.workbenchMenuButton)};
+    CHECK(handleEvent(session, layout, state, click, platform, shouldClose));
+    REQUIRE(state.workbenchMenuOpen);
+    click.cursor = center(layout.reset);
+    CHECK(handleEvent(session, layout, state, click, platform, shouldClose));
+    CHECK(session.input().empty());
+    CHECK(state.clearSavedSessionRequested);
+    CHECK_FALSE(state.workbenchMenuOpen);
+    CHECK((state.status.current() == "Machine reset to defaults"));
   }
 
   SECTION("A resized round key responds on its face") {
@@ -444,11 +500,11 @@ TEST_CASE("Input event pipeline processes keyboard, mouse, and modal priority",
   }
 
   SECTION("Modal priority: Escape closes photo modal first, then exits") {
-    // Open photo modal via click
-    InputEvent clickPhoto{};
-    clickPhoto.type = EventType::MouseButton;
-    clickPhoto.button = 0;
-    clickPhoto.action = 1;
+    // Open the utility menu, then its photo modal.
+    InputEvent clickPhoto{.type = EventType::MouseButton, .action = 1,
+                          .cursor = center(layout.workbenchMenuButton)};
+    CHECK(handleEvent(session, layout, state, clickPhoto, platform, shouldClose));
+    REQUIRE(state.workbenchMenuOpen);
     clickPhoto.cursor = center(layout.openPhoto);
     CHECK(handleEvent(session, layout, state, clickPhoto, platform, shouldClose));
     CHECK(state.photoOpen);
@@ -508,7 +564,7 @@ TEST_CASE("Font atlas loads TTF and measures text accurately",
   using namespace workbench;
 
   FontAtlas atlas;
-  const std::string fontPath = "assets/Montserrat-Medium.ttf";
+  const std::string fontPath = std::string("assets/") + type::uiFace;
   REQUIRE(atlas.load(fontPath, 48, controlGlyphs));
   CHECK(atlas.baseSize() == 48);
   CHECK(atlas.ascent() > 0.0F);
@@ -561,10 +617,10 @@ TEST_CASE("2D DrawList batches primitives and preserves order",
   using namespace workbench;
 
   DrawList dl;
-  dl.addRectangle({0.0F, 0.0F, 100.0F, 50.0F}, panel);
-  dl.addBox({10.0F, 10.0F, 40.0F, 30.0F}, well, border);
-  dl.addLine({0.0F, 0.0F}, {50.0F, 50.0F}, 2.0F, wireLit);
-  dl.addCircle({25.0F, 25.0F}, 10.0F, amber);
+  dl.addRectangle({0.0F, 0.0F, 100.0F, 50.0F}, theme::sheet);
+  dl.addBox({10.0F, 10.0F, 40.0F, 30.0F}, theme::chassisWell, theme::chassisRule);
+  dl.addLine({0.0F, 0.0F}, {50.0F, 50.0F}, 2.0F, theme::amberEdge);
+  dl.addCircle({25.0F, 25.0F}, 10.0F, theme::amberFill);
 
   CHECK(dl.vertices().size() > 0);
   CHECK(dl.indices().size() > 0);
@@ -583,9 +639,11 @@ TEST_CASE("2D DrawList batches primitives and preserves order",
   Session session;
   InterfaceState state;
   Assets assets;
-  assets.ui.load("assets/Montserrat-Medium.ttf", 48, controlGlyphs);
-  assets.mono.load("assets/JetBrainsMono-Medium.ttf", 44, controlGlyphs);
-  assets.title.load("assets/InstrumentSerif-Regular.ttf", 64);
+  const auto root = resolveAssetDirectory() + "/";
+  assets.ui.load(root + type::uiFace, 48, controlGlyphs);
+  assets.uiEmphasis.load(root + type::emphasisFace, 48, controlGlyphs);
+  assets.mono.load(root + type::monoFace, 44, controlGlyphs);
+  assets.title.load(root + type::titleFace, 64);
   Layout layout = makeLayout(1320, 840, 3);
 
   dl.clear();
@@ -616,7 +674,7 @@ TEST_CASE("Font fallback loads alternate face when primary is missing",
 
   FontAtlas atlas;
   const std::string root = resolveAssetDirectory() + "/";
-  // "NonExistentFont.ttf" does not exist, so loadFontWithFallback should fall back to Montserrat-Medium.ttf
+  // A missing face falls back to the bundled interface font.
   const bool loaded =
       loadFontWithFallback(atlas, root, "NonExistentFont.ttf", 32);
   REQUIRE(loaded);
@@ -642,11 +700,25 @@ TEST_CASE(
   CHECK(assets.fontsLoaded);
   CHECK(assets.title.baseSize() == 64);
   CHECK(assets.ui.baseSize() == 48);
+  CHECK((assets.uiEmphasis.baseSize() == 48));
+  CHECK((assets.uiEmphasis.bitmap() != assets.ui.bitmap()));
   CHECK(assets.mono.baseSize() == 44);
   // Without GPU device, textures remain 0
   CHECK(assets.title.textureId() == 0);
   CHECK(assets.ui.textureId() == 0);
+  CHECK_FALSE(assets.fontTexturesReady());
   CHECK(assets.mono.textureId() == 0);
+
+  CHECK((assets.brandMark.size == Vector2{144, 144}));
+  CHECK((assets.enamel.size.x > 0));
+  CHECK((assets.tapePaper.size.x > 0));
+  const auto keycap = decodeTgaSprite(resolveAssetDirectory() + "/workbench-keycap.tga");
+  REQUIRE(keycap.valid);
+  REQUIRE((keycap.width == 128));
+  REQUIRE((keycap.height == 128));
+  CHECK((keycap.rgba[3] == 0));
+  CHECK((keycap.rgba[4 * (64 * keycap.width + 64) + 3] >= 250));
+  CHECK_FALSE(decodeTgaSprite(resolveAssetDirectory() + "/workbench-paper.jpg").valid);
 
   const float logicalWidth = assets.ui.measure("ENIGMA", 24.0F).x;
   const float groupWidth = assets.mono.measure("MMMMM ", 15.0F).x;
@@ -657,6 +729,7 @@ TEST_CASE(
     REQUIRE(reloadFontAtlases(uninitializedRenderer, assets, scale));
     CHECK(assets.title.baseSize() == static_cast<int>(64 * scale));
     CHECK(assets.ui.baseSize() == static_cast<int>(48 * scale));
+    CHECK((assets.uiEmphasis.baseSize() == static_cast<int>(48 * scale)));
     CHECK(assets.mono.baseSize() == static_cast<int>(44 * scale));
     CHECK(std::abs(assets.ui.measure("ENIGMA", 24.0F).x - logicalWidth) < 0.01F);
     CHECK(std::abs(assets.mono.measure("MMMMM ", 15.0F).x - groupWidth) < 0.01F);
@@ -804,7 +877,7 @@ TEST_CASE("DrawList batches bloom discs and cubic Bezier patch cords",
   CHECK(dl.vertices().size() > bloomVertCount);
 }
 
-TEST_CASE("Layout generates dedicated lampboard, typewriter keys, and toolbar controls",
+TEST_CASE("Layout generates a continuous machine deck, tape, and toolbar controls",
           "[workbench][layout]") {
   using namespace workbench;
 
@@ -823,18 +896,23 @@ TEST_CASE("Layout generates dedicated lampboard, typewriter keys, and toolbar co
     CHECK(layout.keys[i].height > 20.0F);
   }
 
-  // Sound toggle and presets button are allocated in header
+  // Presets, Decipher, and Workbench utilities remain visible in the header.
   CHECK(layout.soundToggle.width > 50.0F);
   CHECK(layout.presetsButton.width > 50.0F);
-  CHECK(layout.soundToggle.y < 80.0F);
   CHECK(layout.presetsButton.y < 80.0F);
+  CHECK((layout.workbenchMenuButton.y < 80.0F));
+  CHECK((layout.soundToggle == layout.utilityRow(0)));
+  CHECK((layout.openPhoto == layout.utilityRow(1)));
+  CHECK((layout.keyboardHelp == layout.utilityRow(2)));
+  CHECK((layout.reset == layout.utilityRow(3)));
 
   const auto compact = makeLayout(minimumWidth, minimumHeight, maximumRotorCount);
   CHECK(right(compact.presetsButton) < decipherLauncher(compact.content).x);
-  CHECK(right(decipherLauncher(compact.content)) < compact.openPhoto.x);
+  CHECK((right(decipherLauncher(compact.content)) < compact.workbenchMenuButton.x));
   CHECK(bottom(compact.rotorRows.back().bounds) < bottom(compact.rotors));
   CHECK(bottom(compact.clearPlugboard) < bottom(compact.plugboard));
-  CHECK(bottom(compact.keyboard) < compact.signal.y);
+  CHECK((bottom(compact.machine) < compact.message.y));
+  CHECK((bottom(compact.message) < compact.signal.y));
   CHECK(bottom(compact.signal) <= bottom(compact.content));
   for (std::size_t i = 0; i < compact.keys.size(); ++i) {
     const auto &key = compact.keys[i];

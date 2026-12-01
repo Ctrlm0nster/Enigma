@@ -1,8 +1,10 @@
 #pragma once
 
 #include "DrawCommand.hpp"
+#include "Theme.hpp"
 #include "Typography.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,11 +12,19 @@
 
 namespace workbench {
 
-enum class ButtonTone { Normal, Primary, Selected };
+enum class LightAction : std::uint8_t { Quiet, Outline, Primary };
 
 struct ControlPointer {
   Vector2 cursor{-1, -1};
   std::optional<Vector2> press;
+
+  bool over(Rectangle bounds) const {
+    return checkCollisionPointRec(cursor, bounds);
+  }
+
+  bool down(Rectangle bounds) const {
+    return over(bounds) && press && checkCollisionPointRec(*press, bounds);
+  }
 };
 
 struct ControlColors {
@@ -24,30 +34,38 @@ struct ControlColors {
 };
 
 inline ControlColors controlColors(Rectangle bounds, ControlPointer pointer,
-                                   bool enabled, ButtonTone tone) {
-  constexpr Color disabledInk{130, 139, 151, 255};
-  const bool over = enabled && checkCollisionPointRec(pointer.cursor, bounds);
-  const bool down = over && pointer.press && checkCollisionPointRec(*pointer.press, bounds);
-  if (tone == ButtonTone::Selected) {
-    const auto edge = !enabled ? amberLow : down ? wireLit : amber;
-    return {over && !down ? amberLow : amberWell, edge, amber};
+                                   bool enabled, LightAction style, bool selected = false) {
+  constexpr Color transparent{0, 0, 0, 0};
+  const bool over = enabled && pointer.over(bounds);
+  const bool down = enabled && pointer.down(bounds);
+  if (style == LightAction::Primary && enabled) {
+    const auto fill = down ? theme::primaryPressed : over ? theme::primaryHover : theme::primary;
+    return {fill, transparent, white};
   }
-  if (!enabled) {
-    return {well, border, disabledInk};
-  }
-  if (tone == ButtonTone::Primary) {
-    const auto fill = down ? wireLit : over ? amberHover : amber;
-    return {fill, fill, well};
-  }
-  return {down ? well : over ? hoverFill : raised, over ? keyEdge : border, foreground};
+  const auto text = enabled ? theme::ink : theme::disabledInk;
+  const bool outlined = style != LightAction::Quiet;
+  const auto fill = down || selected ? theme::controlPressed
+                   : over ? theme::controlHover : outlined ? theme::sheet : transparent;
+  return {fill, outlined ? theme::controlEdge : transparent, text};
 }
 
-inline void drawButton(DrawList &draw, const FontAtlas &font, Rectangle bounds,
-                       std::string_view caption, ControlPointer pointer, bool enabled = true,
-                       ButtonTone tone = ButtonTone::Normal, float size = type::control) {
-  const auto colors = controlColors(bounds, pointer, enabled, tone);
-  draw.addBox(bounds, colors.fill, colors.edge, 0.22F);
-  draw.addCenteredText(font, caption, center(bounds), size, colors.ink);
+inline void drawLightAction(DrawList &draw, const FontAtlas &font, Rectangle bounds,
+                            std::string_view label, ControlPointer pointer,
+                            LightAction style = LightAction::Quiet,
+                            bool enabled = true, bool selected = false) {
+  const auto colors = controlColors(bounds, pointer, enabled, style, selected);
+  if (colors.edge.a > 0) {
+    draw.addBox(bounds, colors.fill, colors.edge, 0.43F);
+  } else if (colors.fill.a > 0) {
+    draw.addRectangleRounded(bounds, 0.43F, 8, colors.fill);
+  }
+  draw.addCenteredText(font, label, center(bounds), type::control, colors.ink);
+}
+
+inline void drawPopupFrame(DrawList &draw, Rectangle bounds, float roundness) {
+  draw.addRectangleRounded({bounds.x, bounds.y + 4, bounds.width, bounds.height},
+                           roundness, 10, theme::popupShadow);
+  draw.addBox(bounds, theme::sheet, theme::sheetRule, roundness);
 }
 
 inline void drawWrappedText(DrawList &draw, const FontAtlas &font, Rectangle area,
